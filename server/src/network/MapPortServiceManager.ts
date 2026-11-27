@@ -32,24 +32,13 @@ type ListenerConfig = {
     skipPorts?: string | null;
 };
 
-type ListenerResult = {
-    /** 成功创建的原始配置索引 */
-    listening: number[];
-
-    /** 创建失败的原始配置索引 */
-    error: number[];
-
-    /** 配置索引 -> 实际监听端口 */
-    ports: Map<number, number>;
-};
-
 const MAX_RANDOM_RETRIES = 32;
 type PortRange = number | {
     min: number;
     max: number;
 };
 
-function parseSkipPorts(value?: string|null): PortRange[] {
+function parseSkipPorts(value?: string | null): PortRange[] {
     if (!value) {
         return [];
     }
@@ -89,7 +78,7 @@ function parseSkipPorts(value?: string|null): PortRange[] {
             max <= 65535 &&
             min <= max
         ) {
-            result.push({ min, max });
+            result.push({min, max});
         }
     }
 
@@ -108,6 +97,7 @@ function rangePorts(
         return port >= line.min && port <= line.max;
     });
 }
+
 export default {
     /**
      * key 为实际监听端口。
@@ -140,29 +130,13 @@ export default {
     /**
      * 批量创建监听
      */
-    async addListeners(
-        ports: ListenerConfig[]
-    ): Promise<ListenerResult> {
-
-        const result: ListenerResult = {
-            listening: [],
-            error: [],
-            ports: new Map(),
-        };
-
+    async addListeners(ports: ListenerConfig[]){
         const tasks: Promise<void>[] = [];
-
         for (let i = 0; i < ports.length; i++) {
             const item = ports[i];
-
-            tasks.push(
-                this.addListener(item, i, result)
-            );
+            tasks.push(this.addListener(item));
         }
-
         await Promise.all(tasks);
-
-        return result;
     },
     /**
      * 关闭 TCP Server，并等待关闭完成
@@ -190,7 +164,7 @@ export default {
     /**
      * 创建单个监听
      */
-    async addListener(item: ListenerConfig, index: number, result: ListenerResult): Promise<void> {
+    async addListener(item: ListenerConfig): Promise<void> {
         try {
             if (!Number.isInteger(item.port) || item.port > 65535) {
                 throw new Error(`Invalid port: ${item.port}`);
@@ -229,18 +203,14 @@ export default {
              * 动态端口可能与配置端口不同。
              */
             const address = runtime.server.address();
-
             if (!address || typeof address === 'string') {
                 throw new Error('Unable to get listener address');
             }
-
             const actualPort = address.port;
-
             /**
              * 二次检查，防止并发动态分配时发生管理层冲突。
              */
             let line = this.map.get(actualPort);
-
             if (line?.[slot]) {
                 this.closeServer(runtime.server);
 
@@ -248,20 +218,12 @@ export default {
                     `${slot.toUpperCase()} port already registered: ${actualPort}`
                 );
             }
-
             if (!line) {
                 line = {};
                 this.map.set(actualPort, line);
             }
-
             line[slot] = runtime;
-
-            result.listening.push(index);
-            result.ports.set(index, actualPort);
-
         } catch (error) {
-            result.error.push(index);
-
             this.onError?.(
                 item.id,
                 error instanceof Error
@@ -320,7 +282,7 @@ export default {
                     throw new Error('Unable to get TCP listener address');
                 }
 
-                if (dynamic && rangePorts(address.port,skipPorts)) {
+                if (dynamic && rangePorts(address.port, skipPorts)) {
                     await this.closeTcp(server);
                     continue;
                 }
@@ -347,7 +309,7 @@ export default {
         item: ListenerConfig
     ): Promise<RuntimeData> {
         const dynamic = item.port < 0;
-        const skipPorts =parseSkipPorts(item.skipPorts);
+        const skipPorts = parseSkipPorts(item.skipPorts);
         for (let attempt = 0; attempt < (dynamic ? MAX_RANDOM_RETRIES : 1); attempt++) {
             const socket = dgram.createSocket('udp4');
             socket.on('message', (message, rinfo) => {
@@ -382,7 +344,7 @@ export default {
 
                 const address = socket.address();
 
-                if (dynamic && rangePorts(address.port,skipPorts)) {
+                if (dynamic && rangePorts(address.port, skipPorts)) {
                     this.closeUdp(socket);
                     continue;
                 }
@@ -547,4 +509,16 @@ export default {
 
         await Promise.all(tasks);
     },
+    findByClientId(id: number) {
+        const result: ({ port: number } & RuntimeData)[] = [];
+        this.map.forEach((v, key) => {
+            if (v.udp?.clientId === id) {
+                result.push({port: key, ...v.udp});
+            }
+            if (v.tcp?.clientId === id) {
+                result.push({port: key, ...v.tcp});
+            }
+        })
+        return result;
+    }
 };

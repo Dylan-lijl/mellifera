@@ -45,12 +45,12 @@
                 <span>{{ item.name }}</span>
 
                 <n-tag
-                    :type="store.syncData.connection.details.get(item.id)?.running===runState.running.value ? 'success' : 'default'"
+                    :type="store.syncData.connection.details.get(item.id)?.state===runState.running.value ? 'success' : 'default'"
                     size="small"
                     ghost :bordered="false"
                 >
                   {{
-                    store.syncData.connection.details.get(item.id)?.running === runState.running.value ? '已连接' : '未连接'
+                    store.syncData.connection.details.get(item.id)?.state === runState.running.value ? '已连接' : '未连接'
                   }}
                 </n-tag>
               </div>
@@ -63,7 +63,7 @@
 
           <div class="connection-actions">
             <n-button
-                v-if="store.syncData.connection.details.get(item.id)?.running===runState.running.value"
+                v-if="store.syncData.connection.details.get(item.id)?.state===runState.running.value"
                 size="small"
                 type="error"
                 secondary
@@ -84,7 +84,7 @@
               连接
             </n-button>
             <n-button type="primary" size="small" @click="()=>handleEdit(item)" ghost :bordered="false"
-                      :disabled="store.syncData.connection.details.get(item.id)?.running===runState.running.value">
+                      :disabled="store.syncData.connection.details.get(item.id)?.state===runState.running.value">
               <template #icon>
                 <EditFilled/>
               </template>
@@ -93,42 +93,12 @@
             <NPopconfirm @positive-click="()=>handleDelete(item)">
               <template #trigger>
                 <NButton ghost type="error" :bordered="false"
-                         :disabled="store.syncData.connection.details.get(item.id)?.running===runState.running.value">
+                         :disabled="store.syncData.connection.details.get(item.id)?.state===runState.running.value">
                   删除
                 </NButton>
               </template>
               确认删除吗?
             </NPopconfirm>
-            <!--            <n-popover trigger="hover" placement="bottom-end">
-                          <template #trigger>
-                            <n-button quaternary circle size="small">
-                              <template #icon>
-                                <n-icon>
-                                  <EllipsisHorizontal/>
-                                </n-icon>
-                              </template>
-                            </n-button>
-                          </template>
-                          <div>
-                            <div>
-                              <n-button type="primary" size="small" @click="()=>handleEdit(item)" ghost :bordered="false">
-                                <template #icon>
-                                  <EditFilled/>
-                                </template>
-                                编辑
-                              </n-button>
-                            </div>
-                            <n-divider style="margin: 4px 0"/>
-                            <div>
-                              <n-button type="error" size="small" @click="()=>handleDelete(item)" ghost :bordered="false">
-                                <template #icon>
-                                  <DeleteFilled/>
-                                </template>
-                                删除
-                              </n-button>
-                            </div>
-                          </div>
-                        </n-popover>-->
           </div>
         </div>
 
@@ -146,7 +116,7 @@
             <ColumnVisibility :columns="mappingColumns"/>
             <n-button
                 secondary
-                :disabled="store.syncData.connection.details.get(item.id)?.running!==runState.running.value"
+                :disabled="store.syncData.connection.details.get(item.id)?.state!==runState.running.value"
                 @click="handleAddMapping(item)"
             >
               <template #icon>
@@ -166,16 +136,19 @@
             :bordered="false"
             :single-line="false"
             size="small"
+            :row-class-name="mappingRowClassName"
         >
           <template #render="{row,column}">
             <template v-if="column.key==='enabled'">
               <NPopconfirm @positive-click="()=>handlePositiveClick(row)">
                 <template #trigger>
-                  <NButton :type="row.enabled?'success':'error'" secondary>{{ row.enabled ? '已启用' : '已禁用' }}
+                  <NButton :type="row.enabled?'success':'error'" secondary
+                           :disabled="(store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state??runState.idle.value)!==runState.idle.value">
+                    {{ row.enabled ? '已启用' : '已禁用' }}
                   </NButton>
                 </template>
                 <span v-show="row.enabled">
-                  禁用会断开正在运行的连接,同时不响应服务端的代理请求,确定禁用吗
+                  禁用后将不响应服务端的服务,确定禁用吗
                 </span>
                 <span v-show="!row.enabled">
                   开启后响应服务端代理请求,确定开启吗
@@ -185,7 +158,9 @@
             <template v-else-if="column.key==='autoUpdate'">
               <NPopconfirm @positive-click="()=>handlePositiveClick(row,false)">
                 <template #trigger>
-                  <NButton :type="row.autoUpdate?'success':'error'" secondary>{{ row.autoUpdate ? '已启用' : '已禁用' }}
+                  <NButton :type="row.autoUpdate?'success':'error'" secondary
+                           :disabled="(store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state??runState.idle.value)!==runState.idle.value">
+                    {{ row.autoUpdate ? '已启用' : '已禁用' }}
                   </NButton>
                 </template>
                 <span v-show="row.autoUpdate">
@@ -228,10 +203,13 @@
             </template>
             <template v-else-if="column.key==='listenPort'">
               <div>
-                {{ row.remoteConfig?.listenPort }}<span
-                  v-if="row.remoteConfig?.listenPort===0&&row.enabled&&store.syncData.connection.details?.get(item.id)?.connected?.get(row.id)">
-                ({{ store.syncData.connection.details?.get(item.id)?.connected?.get(row.id)?.runningPort }})
-              </span>
+                <span
+                    style="color: green;font-weight: bolder"
+                    v-if="row.remoteConfig?.listenPort===0
+                    &&store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state=== runState.running.value">
+                    {{ store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.runningPort }}
+                </span>
+                <span v-else>{{ row.remoteConfig?.listenPort }}</span>
               </div>
               <div v-if="row.appliedConfig?.listenPort!==row.remoteConfig?.listenPort" class="old-mapping-value">
                 {{ row.remoteConfig?.listenPort }}
@@ -257,21 +235,27 @@
               {{ formatDateTime(row.remoteConfig?.updatedAt) }}
             </template>
             <template v-else-if="column.key==='actions'">
-              <NButton quaternary @click="()=>handleEditMapping(row)" type="info"
-                       :disabled="store.syncData.connection.details.get(item.id)?.running!==runState.running.value">编辑
-              </NButton>
-              <NPopconfirm @positive-click="()=>handleDeleteMapping(row)">
-                <template #trigger>
-                  <NButton quaternary type="error"
-                           :disabled="store.syncData.connection.details.get(item.id)?.running!==runState.running.value">
-                    删除
-                  </NButton>
-                </template>
-                确认删除吗?
-              </NPopconfirm>
-              <NButton quaternary type="warning"
-                       v-if="store.syncData.connection.details.get(item.id)?.connected?.get(row.id)">断开
-              </NButton>
+              <template
+                  v-if="(store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state??runState.idle.value)==runState.idle.value">
+                <NButton quaternary @click="()=>handleEditMapping(row)" type="info"
+                         :disabled="store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state!==runState.running.value">
+                  编辑
+                </NButton>
+                <NPopconfirm @positive-click="()=>handleDeleteMapping(row)">
+                  <template #trigger>
+                    <NButton quaternary type="error"
+                             :disabled="store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state!==runState.running.value">
+                      删除
+                    </NButton>
+                  </template>
+                  确认删除吗?
+                </NPopconfirm>
+                <NButton quaternary type="warning" @click="()=>handleMappingStart(row)">启动</NButton>
+              </template>
+              <template
+                  v-else-if="(store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state??runState.running.value)==runState.running.value">
+                <NButton quaternary type="warning" @click="()=>handleMappingStop(row)">停止</NButton>
+              </template>
             </template>
             <template v-else>
               {{ (row as any)[column.key] }}
@@ -338,7 +322,7 @@ import {
   NDivider,
   NEmpty,
   NCard,
-  useMessage, useDialog,
+  useDialog,
 } from 'naive-ui'
 import {
   AddOutline,
@@ -606,6 +590,32 @@ async function handleDeleteMapping(row: ListConnectionMappingResponse) {
   } catch (error) {
 
   }
+}
+
+async function handleMappingStart(row: ListConnectionMappingResponse) {
+  if (store.apiState.service.connection.mapping.start.requesting.has(row.id)) {
+    return;
+  }
+  try {
+    await store.service.connection.mapping.start({id: row.id}).errorMessage(extractErrorMessage).get();
+  } catch {
+  }
+}
+
+async function handleMappingStop(row: ListConnectionMappingResponse) {
+  if (store.apiState.service.connection.mapping.stop.requesting.has(row.id)) {
+    return;
+  }
+  try {
+    await store.service.connection.mapping.stop({id: row.id}).errorMessage(extractErrorMessage).get();
+  } catch {
+  }
+}
+
+function mappingRowClassName(row: ListConnectionMappingResponse) {
+  return store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state === runState.running.value
+      ? 'running-row'
+      : ''
 }
 
 function infoMappingSuccess(info: ListConnectionMappingResponse | null) {

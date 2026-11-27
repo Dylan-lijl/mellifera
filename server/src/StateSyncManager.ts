@@ -4,17 +4,17 @@ import {
     watch,
 } from '@vue/reactivity'
 
-import type {
-    StateData,
-    StatePatch,
-    StateChangeMessage,
-    StateSnapshot,
+import {
+    type StateData,
+    type StatePatch,
+    type StateChangeMessage,
+    type StateSnapshot,
 } from '@mellifera/common/stateSync'
 
-import { deepToRaw, logger } from '@/utils'
+import {deepToRaw, logger} from '@/utils'
 import appContext from '@/appContext'
-import { createSyncState } from '@mellifera/common/factory'
-import { syncChange } from '@mellifera/common/constant'
+import {createSyncState} from '@mellifera/common/factory'
+import {syncChange} from '@mellifera/common/constant'
 
 type StatePath = Array<string | number>
 
@@ -48,7 +48,8 @@ export class StateSyncManager {
 
         this.stopWatch = watch(
             this.state,
-            () => {},
+            () => {
+            },
             {
                 deep: true,
 

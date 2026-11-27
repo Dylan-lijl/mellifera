@@ -12,26 +12,43 @@ let exitCode = 0;
 function run(command, args, name, options = {}) {
     if (stopping) return null;
 
-    const child = spawn(command, args, {
-        stdio: "inherit",
-        env: {...process.env},
-        shell: isWindows && /\.(cmd|bat)$/i.test(command),
-        ...options,
-    });
+    let child;
+
+    if (isWindows && /\.(cmd|bat)$/i.test(command)) {
+        // 当前项目传入的参数均为固定参数，不包含空格或 Shell 特殊字符。
+        const commandLine = [command, ...args].join(" ");
+
+        child = spawn(
+            process.env.ComSpec || "cmd.exe",
+            ["/d", "/s", "/c", commandLine],
+            {
+                stdio: "inherit",
+                env: {...process.env},
+                windowsHide: true,
+                ...options,
+            },
+        );
+    } else {
+        child = spawn(command, args, {
+            stdio: "inherit",
+            env: {...process.env},
+            ...options,
+        });
+    }
 
     processes.add(child);
 
     child.once("error", (error) => {
         console.error(`[${name}] 启动失败：`, error);
+        processes.delete(child);
         stopAll(1);
     });
 
     child.once("exit", (code, signal) => {
         processes.delete(child);
-
-        console.log(
-            `[${name}] 已退出，code=${code}, signal=${signal}`,
-        );
+        if (stopping && processes.size === 0) {
+            process.exitCode = exitCode;
+        }
     });
 
     return child;

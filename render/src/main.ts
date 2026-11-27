@@ -1,5 +1,6 @@
 import App from './App.vue'
 import "normalize.css"
+import "@/assets/style.less";
 import {router} from './router'
 import {createPinia} from 'pinia'
 import {init} from "./initialization";

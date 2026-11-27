@@ -176,7 +176,7 @@ export class ConnectionService {
         const details = StateSyncManager.getState().connection.details
         const runData = mapGetOrCreate(details, id, id => ({
             id,
-            running: runState.idle.value,
+            state: runState.idle.value,
             error: {message: null},
             connected: new Map()
         }))
@@ -193,14 +193,14 @@ export class ConnectionService {
             await task;
             return
         }
-        runData.running = runState.starting.value
+        runData.state = runState.starting.value
         runData.error.message = null
         let bootstrap = new TcpAndUdpBootstrap({
             //需要域名解析
             host: connection.host,
             port: connection.port,
         });
-        mapGetOrCreate(other.connected, id, () => ({bootstrap: bootstrap, token: connection.token,id}))
+        mapGetOrCreate(other.connected, id, () => ({bootstrap: bootstrap, token: connection.token, id}))
         try {
             await bootstrap.connectCmd(controllers)
             if (!bootstrap.cmdStream?.context) {
@@ -210,9 +210,9 @@ export class ConnectionService {
             //发送验证信息
             await serverRpc?.user?.auth({token: connection.token, type: 1});
             //绑定
-            bootstrap.cmdStream.context.variable = {token:connection.token,id}
+            bootstrap.cmdStream.context.variable = {token: connection.token, id}
             bootstrap.cmdStream.context.available = true;
-            runData.running = runState.running.value
+            runData.state = runState.running.value
         } catch (error: any) {
             await bootstrap.close()
             runData.error.message = error instanceof ResultApiException ? error.code.message : error.message ?? error + '';
@@ -221,7 +221,7 @@ export class ConnectionService {
     }
 
     disconnect = async (request: ByIdRequest) => {
-        const { id } = ByIdDefinition.parse(request);
+        const {id} = ByIdDefinition.parse(request);
         const context = other.connected.get(id);
         try {
             // 先通知服务器
@@ -292,7 +292,7 @@ export class ConnectionService {
                     if (remoteMap.has(local.remoteId)) {
                         continue;
                     }
-                    await this.mapping.disconnect({id: local.id});
+                    await this.mapping.stop({id: local.id});
                     //将字段更新成已删除状态
                     await ConnectionMappingEntity.update(
                         {remoteRemove: true},
@@ -327,7 +327,7 @@ export class ConnectionService {
                     }
                     if (configChanged) {
                         // 配置影响实际连接，先断开旧连接
-                        await this.mapping.disconnect({id: local.id});
+                        await this.mapping.stop({id: local.id});
                     }
                     await ConnectionMappingEntity.update(values, {
                         where: {id: local.id},
@@ -408,14 +408,32 @@ export class ConnectionService {
 
             await entity.update(values);
             if (enabled === false || config) {
-                await this.mapping.disconnect({id: entity.id});
+                await this.mapping.stop({id: entity.id});
             }
             return entity.id as number;
         },
-        disconnect: async (request: ByIdRequest) => {
+        stop: async (request: ByIdRequest) => {
             const {id} = ByIdDefinition.parse(request);
             //todo 如果连接存在则断开
             id
+        },
+        start: async (request: ByIdRequest) => {
+            const {id} = ByIdDefinition.parse(request);
+            const entity = await ConnectionMappingEntity.findByPk(id);
+            if (!entity) {
+                throw new ResultApiException(ID_NOT_EXIST_EXCEPTION);
+            }
+            const item = StateSyncManager.getState().connection.details.get(entity.connectionId);
+            //已经启动了
+            if((item?.connected?.get(id)?.state??runState.idle.value)===runState.idle.value){
+                return
+            }
+            //启动
+            const c = other.connected.get(entity.connectionId);
+            //
+            if(!c?.bootstrap.cmdStream?.context?.available){
+                throw new ResultApiException(SYSTEM_ERROR)
+            }
         },
         remove: async (request: DeleteByIdRequest) => {
             const {id} = DeleteByIdDefinition.parse(request);
@@ -434,7 +452,7 @@ export class ConnectionService {
             });
             await entity.destroy();
             // 服务端删除成功后，再删除本地关联记录
-            await this.mapping.disconnect({id: entity.id});
+            await this.mapping.stop({id: entity.id});
             return true;
         },
     }

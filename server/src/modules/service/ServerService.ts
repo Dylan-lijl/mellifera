@@ -23,7 +23,7 @@ import mapPortServiceManager from "@/network/MapPortServiceManager";
 import {logger} from "@/utils";
 
 function resetState(state: StateData): void {
-    state.server.running = runState.idle.value;
+    state.server.state = runState.idle.value;
     state.server.host = null;
     state.server.port = null;
     state.server.error = null;
@@ -75,10 +75,10 @@ export class ServerService {
     }
 
     start = async () => {
-        if (StateSyncManager.getState().server.running !== runState.idle.value) {
+        if (StateSyncManager.getState().server.state !== runState.idle.value) {
             return;
         }
-        StateSyncManager.getState().server.running = runState.starting.value;
+        StateSyncManager.getState().server.state = runState.starting.value;
         try {
             const config = await this.getConfig();
             if (!config) {
@@ -93,7 +93,7 @@ export class ServerService {
                 dataControllers,
             });
             await this.server.listen(host, config.port);
-            StateSyncManager.getState().server.running = runState.running.value;
+            StateSyncManager.getState().server.state = runState.running.value;
             StateSyncManager.getState().server.port = config.port;
             StateSyncManager.getState().server.host = host;
             StateSyncManager.getState().server.error = null;
@@ -113,7 +113,7 @@ export class ServerService {
         const state = StateSyncManager.getState().server;
 
         // 只有 running 状态允许停止
-        if (state.running !== runState.running.value) {
+        if (state.state !== runState.running.value) {
             return;
         }
 
@@ -129,7 +129,7 @@ export class ServerService {
     private async doStop(): Promise<void> {
         const serverState = StateSyncManager.getState().server;
 
-        serverState.running = runState.stopping.value;
+        serverState.state = runState.stopping.value;
         serverState.error = null;
 
         const errors: string[] = [];
@@ -209,7 +209,7 @@ export class ServerService {
                 ? error.message
                 : String(error);
 
-            serverState.running = runState.idle.value;
+            serverState.state = runState.idle.value;
             serverState.error = message;
 
             throw new ResultApiException({

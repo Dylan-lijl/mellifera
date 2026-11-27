@@ -19,7 +19,8 @@ export default defineApiHandler(ServiceApiDefinition, {
             load: ConnectionService.mapping.load,
             add: ConnectionService.mapping.add,
             update: ConnectionService.mapping.update,
-            disconnect: ConnectionService.mapping.disconnect,
+            stop: ConnectionService.mapping.stop,
+            start: ConnectionService.mapping.start,
             remove: ConnectionService.mapping.remove,
         }
     },
@@ -38,6 +39,8 @@ export default defineApiHandler(ServiceApiDefinition, {
         update: MappingService.update,
         delete: MappingService.delete,
         enable: MappingService.enable,
+        start: MappingService.start,
+        stop: MappingService.stop,
     },
     server: {
         getConfig: ServerService.getConfig,

@@ -15,6 +15,7 @@ export const ADD_DATA_EXCEPTION: ResultCode = {code: 604, message: "添加失败
 export const UPDATE_DATA_EXCEPTION: ResultCode = {code: 605, message: "更新失败!"} as const;
 export const DIRECTORY_NOT_EXIST: ResultCode = {code: 606, message: "文件夹不存在!"} as const;
 export const SELECTION_DISABELD: ResultCode = {code: 607, message: "当前选择项已被禁用!"} as const;
+export const IS_DISABLED: ResultCode = {code: 608, message: "已被禁用"} as const;
 export const EXCEPTION: ResultCode = {code: 800, message: "业务异常!"} as const;
 export const FAILED_TO_START: ResultCode = {code: 801, message: "启动服务失败!"} as const;
 export const FAILED_TO_STOP: ResultCode = {code: 802, message: "停止服务失败!"} as const;

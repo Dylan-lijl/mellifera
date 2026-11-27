@@ -10,33 +10,37 @@ export interface StateData {
         maximize: boolean
     },
     server: {
-        running: RunStateType,
+        state: RunStateType,
         port: number | null,
-        host: string|null,
+        host: string | null,
         error: string | null,
-        connected: Set<number>,
+        connected: Map<number, ConnectionRunData<ServerMappingRunData>>,
     },
     connection: {
-        details: Map<number, ConnectionRunData>
+        details: Map<number, ConnectionRunData<ClientMappingRunData>>
     }
 }
 
 export interface MappingRunData {
     id: number,
+    runningPort: number,
+    state:RunStateType,
+}
+export interface ServerMappingRunData extends MappingRunData {
+    clientId: number,
+}
+export interface ClientMappingRunData extends MappingRunData {
     connectionId: number,
     remoteId: number,
-    hosts: string,
-    port: number,
-    runningPort: number,
 }
 
-export interface ConnectionRunData {
-    running: RunStateType,
+export interface ConnectionRunData<T extends MappingRunData> {
+    state: RunStateType,
     id: number,
     error: {
         message: string | null | undefined
     },
-    connected: Map<number, MappingRunData>
+    connected: Map<number, T>
 }
 
 export interface StateSnapshot<T> {

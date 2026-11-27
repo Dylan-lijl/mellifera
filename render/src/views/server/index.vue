@@ -105,7 +105,7 @@ async function handleSave() {
 
 async function handleStart() {
   if (store.apiState.service.server.start.requesting.size
-      || ([runState.starting.value, runState.running.value] as RunStateType[]).includes(store.syncData.server.running)) {
+      || ([runState.starting.value, runState.running.value] as RunStateType[]).includes(store.syncData.server.state)) {
     return
   }
   await store.service.server.start().errorMessage(r => extractErrorMessage(r)).get();
@@ -113,7 +113,7 @@ async function handleStart() {
 
 async function handleStop() {
   if (store.apiState.service.server.stop.requesting.size
-      || ([runState.stopping.value, runState.idle.value] as RunStateType[]).includes(store.syncData.server.running)) {
+      || ([runState.stopping.value, runState.idle.value] as RunStateType[]).includes(store.syncData.server.state)) {
     return
   }
   await store.service.server.stop().errorMessage(r => extractErrorMessage(r)).get();
@@ -431,9 +431,31 @@ async function handleMappingDelete(row: ListMappingResponse) {
   try {
     await store.service.mapping.delete({id: row.id}).errorMessage((r) => extractErrorMessage(r))
         .get();
-    mapping.data = mapping.data.filter(item => item.id !== row.id);
   } catch (error) {
     message.error('删除失败')
+  }
+}
+
+async function handleMappingStop(row: ListMappingResponse) {
+  if (store.apiState.service.mapping.stop.requesting.has(row.id)) {
+    return
+  }
+  try {
+    await store.service.mapping.stop({id: row.id}).errorMessage((r) => extractErrorMessage(r))
+        .get();
+  } catch {
+  }
+}
+
+async function handleMappingStart(row: ListMappingResponse) {
+  if (store.apiState.service.mapping.start.requesting.has(row.id)) {
+    return
+  }
+  try {
+    await store.service.mapping.start({id: row.id}).errorMessage((r) => extractErrorMessage(r))
+        .get();
+    mapping.data = mapping.data.filter(item => item.id !== row.id);
+  } catch {
   }
 }
 
@@ -478,8 +500,14 @@ function infoMappingSuccess(item: ListMappingResponse | null) {
 }
 
 function clientRowClassName(row: ListClientResponse) {
-  return store.syncData.server.connected.has(row.id)
-      ? 'client-connected'
+  return store.syncData.server.connected.get(row.id)?.state === runState.running.value
+      ? 'running-row'
+      : ''
+}
+
+function mappingRowClassName(row: ListMappingResponse) {
+  return store.syncData.server.connected.get(row.clientId)?.connected?.get(row.id)?.state === runState.running.value
+      ? 'running-row'
       : ''
 }
 
@@ -504,9 +532,9 @@ onMounted(async () => {
           刷新
         </n-button>
         <n-button
-            v-if="([runState.idle.value,runState.starting.value] as RunStateType[]).includes(store.syncData.server.running)"
+            v-if="([runState.idle.value,runState.starting.value] as RunStateType[]).includes(store.syncData.server.state)"
             type="primary"
-            :loading="runState.starting.value===store.syncData.server.running||!!store.apiState.service.server.start.requesting.size"
+            :loading="runState.starting.value===store.syncData.server.state||!!store.apiState.service.server.start.requesting.size"
             @click="handleStart"
         >
           <template #icon>
@@ -517,9 +545,9 @@ onMounted(async () => {
           启动服务
         </n-button>
         <n-button
-            v-if="([runState.running.value,runState.stopping.value] as RunStateType[]).includes(store.syncData.server.running)"
+            v-if="([runState.running.value,runState.stopping.value] as RunStateType[]).includes(store.syncData.server.state)"
             type="error"
-            :loading="runState.stopping.value===store.syncData.server.running||!!store.apiState.service.server.stop.requesting.size"
+            :loading="runState.stopping.value===store.syncData.server.state||!!store.apiState.service.server.stop.requesting.size"
             @click="handleStop"
         >
           <template #icon>
@@ -538,7 +566,7 @@ onMounted(async () => {
         <n-card size="small">
           <n-statistic label="服务状态">
             <template #default>
-              <n-tag v-for="item in runStateOptions.filter(o=>o.value===store.syncData.server.running)"
+              <n-tag v-for="item in runStateOptions.filter(o=>o.value===store.syncData.server.state)"
                      :type="item.type">
                 {{ item.label }}
               </n-tag>
@@ -574,7 +602,7 @@ onMounted(async () => {
           :rules="rules"
           label-placement="left"
           label-width="110"
-          :disabled="store.syncData.server.running!==runState.idle.value"
+          :disabled="store.syncData.server.state!==runState.idle.value"
       >
         <n-form-item label="监听模式" path="mode">
           <n-radio-group v-model:value="config.mode">
@@ -632,13 +660,13 @@ onMounted(async () => {
         </n-form-item>
         <div class="form-footer">
           <div style="text-align: right;width: 100%">
-            <div v-if="store.syncData.server.running!==runState.idle.value"
+            <div v-if="store.syncData.server.state!==runState.idle.value"
                  style="font-size: 14px;color: #a4a4a4;text-align: left">
               服务运行期间不能修改监听配置，请先停止服务。
             </div>
             <n-button
                 type="primary"
-                :disabled="store.syncData.server.running!==runState.idle.value"
+                :disabled="store.syncData.server.state!==runState.idle.value"
                 :loading="!!store.apiState.service.server.saveConfig.requesting.size"
                 @click="handleSave"
             >
@@ -686,7 +714,8 @@ onMounted(async () => {
           </template>
           <template v-if="column.key==='enabled'">
             <n-switch :value="row.enabled" @update:value="(value)=>handleClientChangeEnable(row,value)"
-                      :loading="store.apiState.service.client.enable.requesting.has(row.id)">
+                      :loading="store.apiState.service.client.enable.requesting.has(row.id)"
+                      :disabled="store.syncData.server.connected.get(row.id)?.state===runState.running.value">
               <template #checked>
                 开
               </template>
@@ -702,24 +731,29 @@ onMounted(async () => {
             {{ formatDateTime(row.updatedAt) }}
           </template>
           <template v-else-if="column.key==='actions'">
-            <n-button type="info" quaternary @click="()=>handleClientEdit(row)">编辑</n-button>
-            <n-popconfirm
-                @positive-click="()=>handleClientDelete(row)"
-            >
-              <template #trigger>
-                <n-button type="error" quaternary>删除</n-button>
-              </template>
-              删除后对应用户将无法连接,确定要删除吗?
-            </n-popconfirm>
-            <n-popconfirm v-if="store.syncData.server.connected.has(row.id)"
-                          @positive-click="()=>disconnectClient(row)">
-              <template #trigger>
-                <n-button type="error" quaternary
-                          :loading="store.apiState.service.server.disconnect.requesting.has(row.id)">断开
-                </n-button>
-              </template>
-              断开用户连接同时会停止对应用户的映射服务,确定断开吗?
-            </n-popconfirm>
+            <template
+                v-if="(store.syncData.server.connected.get(row.id)?.state??runState.idle.value)===runState.idle.value">
+              <n-button type="info" quaternary @click="()=>handleClientEdit(row)">编辑</n-button>
+              <n-popconfirm
+                  @positive-click="()=>handleClientDelete(row)"
+              >
+                <template #trigger>
+                  <n-button type="error" quaternary>删除</n-button>
+                </template>
+                删除后对应用户将无法连接,确定要删除吗?
+              </n-popconfirm>
+            </template>
+            <template
+                v-else-if="(store.syncData.server.connected.get(row.id)?.state??runState.running.value)===runState.running.value">
+              <n-popconfirm @positive-click="()=>disconnectClient(row)">
+                <template #trigger>
+                  <n-button type="error" quaternary
+                            :loading="store.apiState.service.server.disconnect.requesting.has(row.id)">断开
+                  </n-button>
+                </template>
+                断开用户连接同时会停止对应用户的映射服务,确定断开吗?
+              </n-popconfirm>
+            </template>
           </template>
           <template v-else>
             {{ row[column.key as keyof ListClientResponse] }}
@@ -762,11 +796,13 @@ onMounted(async () => {
           :data="mapping.data"
           :bordered="false"
           :single-line="false"
+          :row-class-name="mappingRowClassName"
       >
         <template #render="{row,column}">
           <template v-if="column.key==='enabled'">
             <n-switch :value="row.enabled" @update:value="(value)=>handleMappingChangeEnable(row,value)"
-                      :loading="store.apiState.service.mapping.enable.requesting.has(row.id)">
+                      :loading="store.apiState.service.mapping.enable.requesting.has(row.id)"
+                      :disabled="store.syncData.server.connected.get(row.clientId)?.connected?.get(row.id)?.state===runState.running.value">
               <template #checked>
                 开
               </template>
@@ -778,6 +814,14 @@ onMounted(async () => {
           <template v-else-if="column.key==='createdAt'">
             {{ formatDateTime(row.createdAt) }}
           </template>
+          <template v-else-if="column.key==='listenPort'">
+            <span
+                style="color: green;font-weight: bolder"
+                v-if="row.listenPort===0&&store.syncData.server.connected.get(row.clientId)?.connected?.get(row.id)?.state=== runState.running.value">
+              {{ store.syncData.server.connected.get(row.clientId)?.connected?.get(row.id)?.runningPort }}
+            </span>
+            <span v-else>{{ row.listenPort }}</span>
+          </template>
           <template v-else-if="column.key==='protocol'">
             {{ transportProtocolOptions.find(item => item.value === row.protocol)?.label ?? '未知' }}
           </template>
@@ -785,15 +829,33 @@ onMounted(async () => {
             {{ formatDateTime(row.updatedAt) }}
           </template>
           <template v-else-if="column.key==='actions'">
-            <n-button type="info" quaternary @click="()=>handleMappingEdit(row)">编辑</n-button>
-            <n-popconfirm
-                @positive-click="()=>handleMappingDelete(row)"
-            >
-              <template #trigger>
-                <n-button type="error" quaternary>删除</n-button>
-              </template>
-              删除后对应用户将无法连接,确定要删除吗?
-            </n-popconfirm>
+            <template
+                v-if="(store.syncData.server.connected.get(row.clientId)?.connected?.get(row.id)?.state??runState.idle.value)===runState.idle.value">
+              <n-button type="info" quaternary @click="()=>handleMappingEdit(row)">编辑</n-button>
+              <n-button type="warning" quaternary @click="()=>handleMappingStart(row)"
+                        v-if="(store.syncData.server.connected.get(row.clientId)?.state??runState.idle.value)===runState.running.value">
+                启动
+              </n-button>
+              <n-popconfirm
+                  @positive-click="()=>handleMappingDelete(row)"
+              >
+                <template #trigger>
+                  <n-button type="error" quaternary>删除</n-button>
+                </template>
+                删除后对应用户将无法连接,确定要删除吗?
+              </n-popconfirm>
+            </template>
+            <template
+                v-else-if="(store.syncData.server.connected.get(row.clientId)?.connected?.get(row.id)?.state??runState.running.value)===runState.running.value">
+              <n-popconfirm
+                  @positive-click="()=>handleMappingStop(row)"
+              >
+                <template #trigger>
+                  <n-button type="error" quaternary>停止</n-button>
+                </template>
+                暴露服务和映射服务将会中断,确认停止吗
+              </n-popconfirm>
+            </template>
           </template>
           <template v-else>
             {{ row[column.key as keyof ListMappingResponse] }}
@@ -891,9 +953,5 @@ onMounted(async () => {
 
 .empty-state {
   padding: 24px 0;
-}
-
-:deep(.client-connected td) {
-  background-color: #E8F5E9;
 }
 </style>

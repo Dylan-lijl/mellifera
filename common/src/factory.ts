@@ -33,14 +33,14 @@ export function createSyncState(): StateData {
             maximize: false,
         },
         server: {
-            running: runState.idle.value,
+            state: runState.idle.value,
             port: null,
             host: null,
             error: null,
-            connected: new Set<number>(),
+            connected: new Map(),
         },
         connection: {
-            details: new Map<number, ConnectionRunData>(),
+            details: new Map(),
         }
     }
 }

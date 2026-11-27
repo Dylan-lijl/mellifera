@@ -4,6 +4,10 @@ import serverControllers from '../../server/data'
 import {defineController, RpcMethod} from "@/utils/network";
 import {createRpcProxy} from "@/network/RpcDispatcher";
 import other from "@/network/Other";
+import StateSyncManager from "@/StateSyncManager";
+import {ConnectionMappingEntity} from "@/db/ConnectionMappingEntity";
+import type {ClientMappingRunData} from "@mellifera/common/stateSync";
+import type {RunStateType} from "@mellifera/common/constant";
 
 export const ConnectionController = defineController("connection",
     class ConnectionController implements ContextAware<NetworkClientContext> {
@@ -79,6 +83,52 @@ export const ConnectionController = defineController("connection",
             if (this.context.variable?.id) {
                 await other.disconnectConnection(this.context.variable.id);
             }
+        }
+
+        @RpcMethod()
+        async updateMappingRuntimeData(request: { id: number; runningPort: number, state: RunStateType }[]) {
+            const clientId = this.context.variable?.id;
+
+            if (clientId === undefined) {
+                return;
+            }
+
+            const item = StateSyncManager.getState().connection.details.get(clientId);
+
+            if (!item) {
+                return;
+            }
+
+            if (request.length === 0) {
+                item.connected = new Map();
+                return;
+            }
+
+            // 以远端映射 ID 为索引，避免双重循环
+            const portMap = new Map(request.map(line => [line.id, line]));
+            const found = await ConnectionMappingEntity.findAll({
+                attributes: ['id', 'remoteId'],
+                where: {
+                    remoteId: [...portMap.keys()],
+                    connectionId: item.id,
+                },
+                raw: true,
+            });
+            const result = new Map<number, ClientMappingRunData>();
+            for (const mapping of found) {
+                const line = portMap.get(mapping.remoteId);
+                if (line === undefined) {
+                    continue;
+                }
+                result.set(mapping.id, {
+                    id: mapping.id,
+                    remoteId: mapping.remoteId,
+                    state: line.state,
+                    runningPort: line.runningPort,
+                    connectionId: item.id,
+                });
+            }
+            item.connected = result;
         }
 
         @RpcMethod()

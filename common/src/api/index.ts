@@ -44,8 +44,9 @@ export const ConnectionMappingApiDefinition = {
     load: method<(request: ListConnectionMappingRequest) => Promise<ListConnectionMappingResponse[]>>({wrappers: commonWrapper}),
     add: method<(request: CreateConnectionMappingRequest) => Promise<number>>({wrappers: commonWrapper}),
     update: method<(request: UpdateConnectionMappingRequest) => Promise<number>>({wrappers: commonWrapper}),
-    disconnect: method<(request: ByIdRequest) => Promise<void>>({wrappers: commonWrapper}),
     remove: method<(request: DeleteByIdRequest) => Promise<boolean>>({wrappers: commonWrapper}),
+    start: method<(request: ByIdRequest) => Promise<void>>({wrappers: commonWrapper}),
+    stop: method<(request: ByIdRequest) => Promise<void>>({wrappers: commonWrapper}),
 }
 export const ConnectionApiDefinition = {
     searchAndPage: method<(request: SearchAndPageRequest) => Promise<PageData<ListConnectionResponse>>>({wrappers: commonWrapper}),
@@ -105,6 +106,14 @@ export const MappingApiDefinition = {
         wrappers: commonWrapper,
         loading: (request) => request.id
     }),
+    start: method<(request: ByIdRequest) => Promise<void>>({
+        wrappers: commonWrapper,
+        loading: (request) => request.id
+    }),
+    stop: method<(request: ByIdRequest) => Promise<void>>({
+        wrappers: commonWrapper,
+        loading: (request) => request.id
+    }),
 }
 export const ServerApiDefinition = {
     getConfig: method<() => Promise<ServerConfig>>({wrappers: commonWrapper}),
@@ -112,7 +121,7 @@ export const ServerApiDefinition = {
     getNetworkIpInfos: method<() => Promise<NetworkIpInfo[]>>({wrappers: commonWrapper}),
     start: method<() => Promise<void>>({wrappers: commonWrapper}),
     stop: method<() => Promise<void>>({wrappers: commonWrapper}),
-    disconnect: method<(request:ByIdRequest) => Promise<void>>({wrappers: commonWrapper}),
+    disconnect: method<(request: ByIdRequest) => Promise<void>>({wrappers: commonWrapper}),
 }
 export const ServiceApiDefinition = {
     connection: ConnectionApiDefinition,
