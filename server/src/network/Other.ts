@@ -5,6 +5,11 @@ import {type Constructor, TcpAndUdpBootstrap} from "@/network/client/TcpAndUdpBo
 import type {NetworkServerContext} from "@/types/network";
 import type {ServerMappingRunData} from "@mellifera/common/stateSync";
 import {getOrCreateRpcProxy} from "@/network/RpcDispatcher";
+import mapPortServiceManager from "@/network/MapPortServiceManager";
+import type {MappingEntity} from "@/db/MappingEntity";
+import GlobalNetworkManager from "@/network/GlobalNetworkManager";
+import {checkEmptyById, checkException} from "@mellifera/common";
+import {IS_DISABLED} from "@mellifera/common/ResultCode";
 
 export class Other {
     connected = new Map<number, { bootstrap: TcpAndUdpBootstrap, token: string, id: number }>()
@@ -27,6 +32,7 @@ export class Other {
                     ? e.code.message
                     : e.message ?? String(e);
         } finally {
+            runData.connected.clear();
             runData.state = runState.idle.value;
         }
     }
@@ -71,6 +77,41 @@ export class Other {
                 .connection
                 .updateMappingRuntimeData(mappingRuntimeData);
         }
+    }
+
+    async startMappingServer(entity: MappingEntity | null, clientCommandControllers: Constructor[]) {
+        checkEmptyById(entity);
+        checkException(!entity.enabled, IS_DISABLED)
+        const connected = StateSyncManager.getState().server.connected.get(entity.clientId)?.connected;
+        //如果不是空闲状态,说明已经被其他线程处理完或正在处理
+        if (connected?.get(entity.id)?.state ?? runState.idle.value !== runState.idle.value) {
+            return
+        }
+        //暂时不维护其他状态
+        await mapPortServiceManager.addListener({
+            type: entity.protocol,
+            id: entity.id,
+            clientId: entity.clientId,
+            skipPorts: entity.disabledPorts,
+            port: entity.listenPort
+        })
+        await other.updateMappingRuntimeData(entity.clientId, mapPortServiceManager.findByClientId(entity.clientId)
+                .map(({id, port}) => ({id, port, state: runState.running.value}))
+            , clientCommandControllers, GlobalNetworkManager.commandMap.get(entity.clientId))
+    }
+
+    async stopMappingServer(entity: MappingEntity | null, clientCommandControllers: Constructor[]) {
+        checkEmptyById(entity);
+        const connected = StateSyncManager.getState().server.connected.get(entity.clientId)?.connected;
+        //如果不是运行状态,说明已经被其他线程处理完或正在处理
+        if ((connected?.get(entity.id)?.state ?? runState.idle.value) !== runState.running.value) {
+            return
+        }
+        //暂时不维护其他状态
+        await mapPortServiceManager.removeById(entity.id)
+        await other.updateMappingRuntimeData(entity.clientId, mapPortServiceManager.findByClientId(entity.clientId)
+                .map(({id, port}) => ({id, port, state: runState.running.value}))
+            , clientCommandControllers, GlobalNetworkManager.commandMap.get(entity.clientId))
     }
 }
 

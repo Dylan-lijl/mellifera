@@ -175,7 +175,7 @@ export class ServerService {
                 commands.map(command =>
                     execute(
                         `断开客户端 ${command.variable?.id}`,
-                        () => manager.disconnectCommand(command),
+                        () => manager.disconnectCommand(clientCommandControllers, command),
                     ),
                 ),
             );
@@ -243,7 +243,7 @@ export class ServerService {
         try {
             await getOrCreateRpcProxy(clientCommandControllers, item).connection.disconnect()
         } finally {
-            await manager.disconnectCommand(item);
+            await manager.disconnectCommand(clientCommandControllers, item);
         }
     }
     findClientIdByToken = (token: any) => {

@@ -34,6 +34,7 @@ import {ConnectionMappingEntity} from "@/db/ConnectionMappingEntity";
 import {TcpAndUdpBootstrap} from "@/network/client/TcpAndUdpBootstrap";
 import {getOrCreateRpcProxy} from "@/network/RpcDispatcher";
 import other from "@/network/Other";
+import {checkEmptyById} from "@mellifera/common";
 
 export class ConnectionService {
 
@@ -149,11 +150,6 @@ export class ConnectionService {
 
         if (entity.enabled === enabled) {
             return;
-        }
-
-        // 禁用前先断开连接，避免配置状态与实际连接状态不一致
-        if (!enabled) {
-            //todo
         }
 
         await entity.update({enabled});
@@ -414,26 +410,29 @@ export class ConnectionService {
         },
         stop: async (request: ByIdRequest) => {
             const {id} = ByIdDefinition.parse(request);
-            //todo 如果连接存在则断开
-            id
-        },
-        start: async (request: ByIdRequest) => {
-            const {id} = ByIdDefinition.parse(request);
             const entity = await ConnectionMappingEntity.findByPk(id);
-            if (!entity) {
-                throw new ResultApiException(ID_NOT_EXIST_EXCEPTION);
-            }
+            checkEmptyById(entity);
             const item = StateSyncManager.getState().connection.details.get(entity.connectionId);
             //已经启动了
-            if((item?.connected?.get(id)?.state??runState.idle.value)===runState.idle.value){
+            if ((item?.connected?.get(id)?.state ?? runState.idle.value) === runState.idle.value) {
                 return
             }
             //启动
             const c = other.connected.get(entity.connectionId);
-            //
-            if(!c?.bootstrap.cmdStream?.context?.available){
-                throw new ResultApiException(SYSTEM_ERROR)
+            checkEmptyById(!c?.bootstrap.cmdStream?.context?.available, SYSTEM_ERROR)
+            await getOrCreateRpcProxy(serverControllers, c!.bootstrap!.cmdStream!.context).mapping.stop({id: entity.remoteId});
+        },
+        start: async (request: ByIdRequest) => {
+            const {id} = ByIdDefinition.parse(request);
+            const entity = await ConnectionMappingEntity.findByPk(id);
+            checkEmptyById(entity);
+            const item = StateSyncManager.getState().connection.details.get(entity.connectionId);
+            if ((item?.connected?.get(id)?.state ?? runState.idle.value) === runState.running.value) {
+                return
             }
+            const c = other.connected.get(entity.connectionId);
+            checkEmptyById(!c?.bootstrap.cmdStream?.context?.available, SYSTEM_ERROR)
+            await getOrCreateRpcProxy(serverControllers, c!.bootstrap!.cmdStream!.context).mapping.start({id: entity.remoteId});
         },
         remove: async (request: DeleteByIdRequest) => {
             const {id} = DeleteByIdDefinition.parse(request);

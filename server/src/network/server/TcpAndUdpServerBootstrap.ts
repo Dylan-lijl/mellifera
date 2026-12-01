@@ -316,23 +316,16 @@ export class TcpAndUdpServerBootstrap {
 
                 // 逐个处理 Frame
                 for (const frame of frames) {
-                    try {
-                        await context.dispatcher.dispatch(
-                            frame,
-                            data => writeTcp(socket, encodeFrame(data))
-                        )
-
-                    } catch (error) {
-
+                    context.dispatcher.dispatch(
+                        frame,
+                        data => writeTcp(socket, encodeFrame(data))
+                    ).catch(error => {
                         console.error(
                             `RPC 执行失败: ${frame.path}`,
                             error
                         )
-
-                        // 单个 RPC 失败不影响后续 Frame。
-                    }
+                    })
                 }
-
             }).catch(error => {
 
                 console.error(
@@ -449,10 +442,10 @@ export class TcpAndUdpServerBootstrap {
 
         if (!frame) return
 
-        await dispatcher.dispatch(
+        dispatcher.dispatch(
             frame,
             data => writeUdp(socket, encodeFrame(data), remoteInfo)
-        )
+        ).catch(error => logger.error(error));
     }
 
 

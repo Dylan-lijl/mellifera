@@ -90,7 +90,6 @@ const service = defineApiHandler(SystemApiDefinition, {
                         "indexdb",
                         "localstorage",
                         "shadercache",
-                        "websql",
                         "serviceworkers",
                         "cachestorage",
                     ],

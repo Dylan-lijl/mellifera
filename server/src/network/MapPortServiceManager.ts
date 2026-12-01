@@ -130,7 +130,7 @@ export default {
     /**
      * 批量创建监听
      */
-    async addListeners(ports: ListenerConfig[]){
+    async addListeners(ports: ListenerConfig[]) {
         const tasks: Promise<void>[] = [];
         for (let i = 0; i < ports.length; i++) {
             const item = ports[i];
@@ -450,7 +450,6 @@ export default {
         const removed: number[] = [];
 
         for (const [port, line] of this.map) {
-
             if (line.tcp?.id === id) {
                 tasks.push(
                     this.removeListener(
@@ -520,5 +519,15 @@ export default {
             }
         })
         return result;
+    },
+    findById(id: number) {
+        for (const [port, line] of this.map) {
+            if (line.tcp?.id === id) {
+                return {...line.tcp, port};
+            }
+            if (line.udp?.id === id) {
+                return {...line.udp, port}
+            }
+        }
     }
 };

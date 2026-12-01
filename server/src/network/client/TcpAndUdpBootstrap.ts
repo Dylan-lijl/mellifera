@@ -25,6 +25,7 @@ import {Buffer} from "node:buffer";
 // ============================================================
 
 export type Constructor<T = object> = new (...args: any[]) => T;
+
 interface RpcServiceContext extends NetworkClientContext {
 }
 
@@ -132,7 +133,6 @@ function writeUdp(
         });
     });
 }
-
 
 
 // ============================================================
@@ -285,7 +285,7 @@ export class TcpAndUdpBootstrap {
                 type: 'socket',
                 endpoint: socket,
             }),
-            rpcMap:new Map(),
+            rpcMap: new Map(),
             getAddress: () => ({
                 host: this.host,
                 port: this.port,
@@ -328,10 +328,7 @@ export class TcpAndUdpBootstrap {
                     return;
                 }
                 for (const frame of frames) {
-                    try {
-                        await context.dispatcher.dispatch(frame);
-                    } catch (error) {
-                    }
+                    context.dispatcher.dispatch(frame).catch(error => logger.error(error));
                 }
             }).catch(error => {
                 logger.error(error);
@@ -401,7 +398,7 @@ export class TcpAndUdpBootstrap {
                 type: 'datagram',
                 endpoint: socket,
             }),
-            rpcMap:new Map(),
+            rpcMap: new Map(),
             getAddress: () => ({
                 host: host,
                 port: port,
@@ -486,7 +483,7 @@ export class TcpAndUdpBootstrap {
             logger.warn('protocolError', 'frame is empty', 'udp', remoteInfo)
             return;
         }
-        await dispatcher.dispatch(
+        dispatcher.dispatch(
             frame,
             data => writeUdp(
                 socket,
@@ -494,7 +491,7 @@ export class TcpAndUdpBootstrap {
                 remoteInfo.address,
                 remoteInfo.port
             )
-        );
+        ).catch(error => logger.error(error));
     }
 
     // ========================================================

@@ -1,10 +1,17 @@
 import MappingService from "@/modules/service/MappingService";
-import {type CreateMappingRequest, type UpdateMappingRequest} from "@mellifera/common/entity";
+import {
+    ByIdDefinition,
+    type ByIdRequest,
+    type CreateMappingRequest,
+    type UpdateMappingRequest
+} from "@mellifera/common/entity";
 import {MappingEntity} from "@/db/MappingEntity";
-import {ResultApiException} from "@mellifera/common/CustomException";
-import {ID_NOT_EXIST_EXCEPTION, ILLEGAL_ACCESS} from "@mellifera/common/ResultCode";
+import {ILLEGAL_ACCESS} from "@mellifera/common/ResultCode";
 import {checkContextAvailable, defineController, RpcMethod} from "@/utils/network";
 import type {ContextAware, NetworkServerContext} from "@/types/network";
+import {checkEmptyById, checkException} from "@mellifera/common";
+import other from "@/network/Other";
+import clientCommandControllers from "@/modules/service/controllers/client/command";
 
 export const MappingController = defineController("mapping", class MappingController implements ContextAware<NetworkServerContext> {
     context = null as unknown as NetworkServerContext;
@@ -29,12 +36,8 @@ export const MappingController = defineController("mapping", class MappingContro
     async remove(request: { id: number }) {
         checkContextAvailable(this.context);
         const item = await MappingEntity.findByPk(request.id);
-        if (!item) {
-            throw new ResultApiException(ID_NOT_EXIST_EXCEPTION)
-        }
-        if (item.clientId !== this.context.variable!.id) {
-            throw new ResultApiException(ILLEGAL_ACCESS)
-        }
+        checkEmptyById(item);
+        checkException(item.clientId !== this.context.variable!.id,ILLEGAL_ACCESS)
         return await MappingService.delete({id: request.id})
     }
 
@@ -42,12 +45,27 @@ export const MappingController = defineController("mapping", class MappingContro
     async update(request: { id: number } & UpdateMappingRequest) {
         checkContextAvailable(this.context);
         const item = await MappingEntity.findByPk(request.id);
-        if (!item) {
-            throw new ResultApiException(ID_NOT_EXIST_EXCEPTION)
-        }
-        if (item.clientId !== this.context.variable!.id) {
-            throw new ResultApiException(ILLEGAL_ACCESS)
-        }
+        checkEmptyById(item);
+        checkException(item.clientId !== this.context.variable!.id,ILLEGAL_ACCESS)
         return await MappingService.update(request);
+    }
+    @RpcMethod()
+    async start(request:ByIdRequest){
+        const {id} = ByIdDefinition.parse(request);
+        checkContextAvailable(this.context);
+        const item = await MappingEntity.findByPk(id);
+        checkEmptyById(item);
+        checkException(item.clientId !== this.context.variable!.id,ILLEGAL_ACCESS)
+        await other.startMappingServer(item, clientCommandControllers);
+    }
+    @RpcMethod()
+    async stop(request:ByIdRequest){
+        const {id} = ByIdDefinition.parse(request);
+        checkContextAvailable(this.context);
+        const item = await MappingEntity.findByPk(id);
+        checkEmptyById(item);
+        checkException(item.clientId !== this.context.variable!.id,ILLEGAL_ACCESS)
+        await other.stopMappingServer(item, clientCommandControllers);
+        return true;
     }
 });

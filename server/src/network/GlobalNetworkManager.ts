@@ -2,12 +2,14 @@ import type {DatagramEndpoint, NetEndpoint, NetworkServerContext} from "@/types/
 import StateSyncManager from "@/StateSyncManager";
 import {logger} from "@/utils";
 import MapPortServiceManager from "@/network/MapPortServiceManager";
+import {getOrCreateRpcProxy} from "@/network/RpcDispatcher";
+import type {Constructor} from "@/network/client/TcpAndUdpBootstrap";
 
 export class GlobalNetworkManager {
     commandMap = new Map<number, NetworkServerContext>()
     dataMap = new Map<number, NetworkServerContext[]>()
 
-    async disconnectCommand(command: NetworkServerContext) {
+    async disconnectCommand(clientCommandControllers: Constructor[], command: NetworkServerContext) {
         const connected = StateSyncManager.getState().server.connected;
         const clientId = command.variable?.id;
         if (clientId === undefined) {
@@ -30,6 +32,8 @@ export class GlobalNetworkManager {
         }
         // 4. 关闭命令连接
         command.available = false;
+        //发送断开连接事件
+        (getOrCreateRpcProxy(clientCommandControllers, command) as any).connection.disconnect();
         this.shutdown(command.getEndpoint());
         // 5. 查找需要关闭的端口映射
         const mappingIds = new Set<number>();

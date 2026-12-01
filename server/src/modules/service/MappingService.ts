@@ -17,19 +17,14 @@ import {ResultApiException} from '@mellifera/common/CustomException'
 import {
     ID_NOT_EXIST_EXCEPTION,
     UPDATE_DATA_EXCEPTION,
-    IS_DISABLED
 } from '@mellifera/common/ResultCode'
 
 import {QueryTypes, type WhereOptions} from 'sequelize'
 import type {PageData} from '@mellifera/common/Result'
 import {sequelize} from "@/appContext";
 import {escapeLike} from "@mellifera/common/util";
-import mapPortServiceManager from "@/network/MapPortServiceManager";
-import StateSyncManager from "@/StateSyncManager";
-import {runState} from "@mellifera/common/constant";
 import other from "@/network/Other";
 import clientCommandControllers from './controllers/client/command'
-import GlobalNetworkManager from "@/network/GlobalNetworkManager";
 
 function transform(model: any) {
     if (model.enabled !== null && model.enabled !== undefined) {
@@ -221,45 +216,12 @@ export class MappingService {
     start = async (request: ByIdRequest) => {
         const {id} = ByIdDefinition.parse(request);
         const entity = await MappingEntity.findByPk(id)
-        if (!entity) {
-            throw new ResultApiException(ID_NOT_EXIST_EXCEPTION)
-        }
-        if (!entity.enabled) {
-            throw new ResultApiException(IS_DISABLED)
-        }
-        const connected = StateSyncManager.getState().server.connected.get(entity.clientId)?.connected;
-        //如果不是空闲状态,说明已经被其他线程处理完或正在处理
-        if (connected?.get(entity.id)?.state ?? runState.idle.value !== runState.idle.value) {
-            return
-        }
-        //暂时不维护其他状态
-        await mapPortServiceManager.addListener({
-            type: entity.protocol,
-            id,
-            clientId: entity.clientId,
-            skipPorts: entity.disabledPorts,
-            port: entity.listenPort
-        })
-        await other.updateMappingRuntimeData(entity.clientId, mapPortServiceManager.findByClientId(entity.clientId)
-                .map(({id, port}) => ({id, port, state: runState.running.value}))
-            , clientCommandControllers, GlobalNetworkManager.commandMap.get(entity.clientId))
+        await other.startMappingServer(entity, clientCommandControllers);
     }
     stop = async (request: ByIdRequest) => {
         const {id} = ByIdDefinition.parse(request);
         const entity = await MappingEntity.findByPk(id)
-        if (!entity) {
-            throw new ResultApiException(ID_NOT_EXIST_EXCEPTION)
-        }
-        const connected = StateSyncManager.getState().server.connected.get(entity.clientId)?.connected;
-        //如果不是运行状态,说明已经被其他线程处理完或正在处理
-        if ((connected?.get(entity.id)?.state ?? runState.idle.value) !== runState.running.value) {
-            return
-        }
-        //暂时不维护其他状态
-        await mapPortServiceManager.removeById(id)
-        await other.updateMappingRuntimeData(entity.clientId, mapPortServiceManager.findByClientId(entity.clientId)
-                .map(({id, port}) => ({id, port, state: runState.running.value}))
-            , clientCommandControllers, GlobalNetworkManager.commandMap.get(entity.clientId))
+        await other.stopMappingServer(entity, clientCommandControllers);
     }
 }
 

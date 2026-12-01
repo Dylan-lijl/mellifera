@@ -11,7 +11,21 @@ import StateSyncManager from "@/StateSyncManager";
 export default async function () {
     let win: BrowserWindow;
     let tray: Tray | null = null;
+    function toggleDevTools() {
+        const webContents = win.webContents;
 
+        if (!webContents.isDevToolsOpened()) {
+            webContents.openDevTools({ mode: 'detach' });
+            return;
+        }
+
+        if (!webContents.isDevToolsFocused()) {
+            webContents.devToolsWebContents?.focus();
+            return;
+        }
+
+        webContents.closeDevTools();
+    }
     /**
      * 就绪回调
      */
@@ -108,15 +122,27 @@ export default async function () {
         appContext.setMainWindow(win);
         // 判断开发环境还是生产环境
         const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
-        win.webContents.on('before-input-event', (_, input) => {
-            if (input.key === 'F12' && input.type === 'keyDown') {
-                if (win.webContents.isDevToolsOpened()) {
-                    win.webContents.closeDevTools()
-                } else {
-                    win.webContents.openDevTools({mode: 'detach'})
-                }
+        const handleF12 = (
+            _: Electron.Event,
+            input: Electron.Input
+        ) => {
+            if (input.key !== 'F12' || input.type !== 'keyDown') {
+                return;
             }
-        })
+
+            toggleDevTools();
+        };
+// 主窗口
+        win.webContents.on('before-input-event', handleF12);
+// DevTools 窗口
+        win.webContents.on('devtools-opened', () => {
+            const devTools = win.webContents.devToolsWebContents;
+            if (!devTools) {
+                return;
+            }
+
+            devTools.on('before-input-event', handleF12);
+        });
         if (isDev) {
             const hostMap: Record<string, string> = {
                 '0.0.0.0': '127.0.0.1',

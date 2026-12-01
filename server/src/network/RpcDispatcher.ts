@@ -6,6 +6,7 @@ import {
 import type {Constructor} from "@/network/client/TcpAndUdpBootstrap";
 import type {NetworkContext} from "@/types/network";
 import type {Result} from "@mellifera/common/Result";
+import {logger} from "@/utils";
 
 /**
  * RPC 方法执行器
@@ -56,6 +57,7 @@ export interface RpcCodec {
  * Pending 请求
  */
 interface PendingRequest {
+    path: string;
     resolve: (value: any) => void;
     reject: (error: Error) => void;
     timer?: ReturnType<typeof setTimeout>;
@@ -224,10 +226,10 @@ export class RpcDispatcher {
             path,
             payload: this.codec.encode(params),
         };
-
         return new Promise<T>((resolve, reject) => {
 
             const pending: PendingRequest = {
+                path,
                 resolve,
                 reject,
             };
@@ -367,9 +369,7 @@ export class RpcDispatcher {
 
             return;
         }
-
         const {metadata, handler} = entry;
-
         /**
          * 禁用的方法不执行。
          */
@@ -398,7 +398,6 @@ export class RpcDispatcher {
              * 执行 Controller 方法
              */
             const result = await handler(params);
-
             /**
              * ack=true 才返回执行结果
              */
@@ -410,14 +409,8 @@ export class RpcDispatcher {
             }
 
         } catch (error) {
-
-            /**
-             * ack=true：
-             * 返回错误给调用方。
-             *
-             * ack=false：
-             * 不返回响应，只记录错误。
-             */
+            console.error(error)
+            logger.error(error);
             if (metadata.ack) {
                 await this.sendResponse(frame, {
                     success: false,
@@ -447,7 +440,6 @@ export class RpcDispatcher {
             path: request.path,
             payload: this.codec.encode(response),
         };
-
         await (sender ?? this.send)(frame);
     }
 
@@ -456,17 +448,19 @@ export class RpcDispatcher {
      */
     private handleResponse(frame: ProtocolFrame): void {
         const pending = this.pending.get(frame.seq);
-
-        /**
-         * 可能是：
-         * 1. ack=false 请求产生的未知方法错误响应
-         * 2. 已超时请求的迟到响应
-         * 3. 已取消或已清理请求的响应
-         */
         if (!pending) {
             return;
         }
-
+        if (pending.path !== frame.path) {
+            this.rejectPending(
+                frame.seq,
+                new RpcError(
+                    400,
+                    `RPC response path mismatch: ${pending.path} !== ${frame.path}`,
+                ),
+            );
+            return;
+        }
         let response: RpcResponse;
 
         try {
@@ -721,7 +715,6 @@ export function createRpcProxy<const T extends readonly Constructor[]>(
         }
 
         const ack = metadata.ack;
-
         current[methodName] = (...args: any[]) => {
             const params = args.length <= 1 ? args[0] : args;
 
@@ -780,6 +773,7 @@ export function registerControllers(controllerList: Constructor[], context: Netw
                     data: await value.handler(params),
                 };
             } catch (error) {
+                logger.error(error);
                 return {
                     code: 400,
                     message: error instanceof Error

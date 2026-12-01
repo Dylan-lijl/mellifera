@@ -40,14 +40,7 @@ export const UserController = defineController("user",
             }
             const old = manager.commandMap.get(client.id);
             if (old != null) {
-                const endpoint = old.getEndpoint();
-                if (endpoint.type === 'socket') {
-                    endpoint.endpoint.destroy();
-                } else if (endpoint.type === 'datagram') {
-                    endpoint.endpoint.close();
-                }
-                manager.commandMap.delete(client.id);
-                //这里还要做清理事件
+                await manager.disconnectCommand(clientCommandControllers,old)
             }
             manager.commandMap.set(client.id, this.context);
             // 异步开启监听（不阻塞当前主流程，但完整捕获异常）

@@ -238,19 +238,22 @@
               <template
                   v-if="(store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state??runState.idle.value)==runState.idle.value">
                 <NButton quaternary @click="()=>handleEditMapping(row)" type="info"
-                         :disabled="store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state!==runState.running.value">
+                         :disabled="!(store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state!==runState.running.value)">
                   编辑
                 </NButton>
                 <NPopconfirm @positive-click="()=>handleDeleteMapping(row)">
                   <template #trigger>
                     <NButton quaternary type="error"
-                             :disabled="store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state!==runState.running.value">
+                             :disabled="!(store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state!==runState.running.value)">
                       删除
                     </NButton>
                   </template>
                   确认删除吗?
                 </NPopconfirm>
-                <NButton quaternary type="warning" @click="()=>handleMappingStart(row)">启动</NButton>
+                <NButton quaternary type="warning" @click="()=>handleMappingStart(row)"
+                         v-if="store.syncData.connection.details.get(row.connectionId)?.state==runState.running.value">
+                  启动
+                </NButton>
               </template>
               <template
                   v-else-if="(store.syncData.connection.details.get(row.connectionId)?.connected?.get(row.id)?.state??runState.running.value)==runState.running.value">

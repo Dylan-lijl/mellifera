@@ -1,6 +1,7 @@
 import {defineController, RpcMethod} from "@/utils/network";
 import type {ContextAware, NetworkServerContext} from "@/types/network";
 import manager from "@/network/GlobalNetworkManager";
+import clientCommandControllers from '../../client/command'
 
 export const CommonController = defineController("common",
     class CommonController implements ContextAware<NetworkServerContext> {
@@ -16,7 +17,7 @@ export const CommonController = defineController("common",
                 if (command.variable?.token !== this.context.variable?.token) {
                     continue;
                 }
-                await manager.disconnectCommand(command);
+                await manager.disconnectCommand(clientCommandControllers, command);
             }
         }
     });
