@@ -11,27 +11,33 @@ import controllers, {UserController as DataUserController} from '../data'
 import clientCommandControllers from '../../client/command'
 import StateSyncManager from "@/StateSyncManager";
 import other from "@/network/Other";
+import {checkEmptyById, checkException} from "@mellifera/common";
+import {SYSTEM_ERROR} from "@mellifera/common/ResultCode";
 
 export const UserController = defineController("user",
     class UserController implements ContextAware<NetworkServerContext> {
         context: NetworkServerContext = null as unknown as NetworkServerContext;
 
         @RpcMethod()
-        async auth(request: { token: string, type: 1 | 2 }) {
+        async auth(request: { token: string, type: 1 | 2, channelId: number }) {
             const client = await ClientEntity.findOne({
                 where: {
                     token: request.token
                 }
             })
-            if (!client) {
-                throw new Error("未找到对应客户配置,认证失败!");
-            }
-            if (!client.enabled) {
-                throw new Error("客户配置已被禁用!");
-            }
+            checkEmptyById(client);
+            checkException(!client.enabled,SYSTEM_ERROR);
             //重构成数据连接
             if (request.type === 2) {
-                registerControllers(controllers, this.context, true)
+                console.log('切换前', {
+                    rpcMap: [...this.context.rpcMap.keys()],
+                    methods: [...this.context.dispatcher.methods.keys()]
+                });
+                registerControllers(controllers, this.context, true);
+                console.log('切换后', {
+                    rpcMap: [...this.context.rpcMap.keys()],
+                    methods: [...this.context.dispatcher.methods.keys()]
+                });
                 //临时处理掉
                 const u = new DataUserController();
                 u.setContext(this.context);
@@ -40,7 +46,7 @@ export const UserController = defineController("user",
             }
             const old = manager.commandMap.get(client.id);
             if (old != null) {
-                await manager.disconnectCommand(clientCommandControllers,old)
+                await manager.disconnectCommand(clientCommandControllers, old)
             }
             manager.commandMap.set(client.id, this.context);
             // 异步开启监听（不阻塞当前主流程，但完整捕获异常）

@@ -21,7 +21,7 @@ export function checkEmptyById<T>(obj: T | null | undefined, code?: ResultCode |
 
 /**
  * 抛异常
- * @param failed 值,false抛异常
+ * @param failed 值,true抛异常
  * @param code 异常
  */
 export function checkException(failed: boolean, code: ResultCode | null) {

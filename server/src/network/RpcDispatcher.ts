@@ -101,7 +101,7 @@ export class RpcError extends Error {
  */
 export class RpcDispatcher {
 
-    private readonly methods = new Map<string, RegisteredMethod>();
+    readonly methods = new Map<string, RegisteredMethod>();
 
     private readonly pending = new Map<number, PendingRequest>();
 
@@ -123,7 +123,9 @@ export class RpcDispatcher {
     ) {
         this.send = send;
         this.codec = codec;
-        this.defaultTimeout = options?.timeout ?? 15000;
+        //todo 先不要超时
+        // this.defaultTimeout = options?.timeout ?? 15000;
+        this.defaultTimeout = -1;
         this.onError = options?.onError ?? (() => {
         });
     }
@@ -350,6 +352,10 @@ export class RpcDispatcher {
      * 处理远端请求
      */
     private async handleRequest(frame: ProtocolFrame, sender?: RpcSender): Promise<void> {
+        console.log('收到请求', {
+            path: frame.path,
+            methods: [...this.methods.keys()]
+        });
         const entry = this.methods.get(frame.path);
         /**
          * 未知方法：
@@ -366,7 +372,7 @@ export class RpcDispatcher {
                     message: `RPC method not found: ${frame.path}`,
                 },
             }, sender);
-
+            logger.warn(`RPC method not found: ${frame.path}`);
             return;
         }
         const {metadata, handler} = entry;

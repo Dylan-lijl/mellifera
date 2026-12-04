@@ -46,6 +46,12 @@ export const connectionType = {
 } as const
 export const connectionTypeOptions = Object.values(connectionType);
 export type ConnectionTypeType = typeof connectionTypeOptions[number]["value"];
+export const packageProtocol = {
+    stream: {label: '字节流', value: 1, enabled: true, description: "字节流传输"},
+    datagram: {label: '数据报', value: 2, enabled: true, description: "数据报传输"},
+} as const
+export const packageProtocolOptions = Object.values(packageProtocol);
+export type PackageProtocolType = typeof packageProtocolOptions[number]["value"];
 //==================================================================
 export const updateLogs = [{
     createTime: new Date(1791710263046),

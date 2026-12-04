@@ -4,6 +4,7 @@ import {logger} from "@/utils";
 import MapPortServiceManager from "@/network/MapPortServiceManager";
 import {getOrCreateRpcProxy} from "@/network/RpcDispatcher";
 import type {Constructor} from "@/network/client/TcpAndUdpBootstrap";
+import {packageProtocol} from "@mellifera/common/constant";
 
 export class GlobalNetworkManager {
     commandMap = new Map<number, NetworkServerContext>()
@@ -69,11 +70,11 @@ export class GlobalNetworkManager {
         }
 
         try {
-            if (endpoint.type === 'socket') {
+            if (endpoint.type === packageProtocol.stream.value) {
                 if (!endpoint.endpoint.destroyed) {
                     endpoint.endpoint.destroy();
                 }
-            } else if (endpoint.type === 'datagram') {
+            } else if (endpoint.type === packageProtocol.datagram.value) {
                 endpoint.endpoint.close();
             }
         } catch (error) {

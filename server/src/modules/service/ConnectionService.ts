@@ -204,7 +204,7 @@ export class ConnectionService {
             }
             const serverRpc = getOrCreateRpcProxy(serverControllers, bootstrap.cmdStream.context);
             //发送验证信息
-            await serverRpc?.user?.auth({token: connection.token, type: 1});
+            await serverRpc?.user?.auth({token: connection.token, type: 1, channelId: -1});
             //绑定
             bootstrap.cmdStream.context.variable = {token: connection.token, id}
             bootstrap.cmdStream.context.available = true;

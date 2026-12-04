@@ -22,6 +22,7 @@ import {Buffer} from "node:buffer";
 import {registerControllers, RpcDispatcher} from "../RpcDispatcher"
 import {logger} from "@/utils";
 import type {Constructor} from "@/network/client/TcpAndUdpBootstrap";
+import {packageProtocol} from "@mellifera/common/constant";
 
 
 // ============================================================
@@ -31,9 +32,6 @@ import type {Constructor} from "@/network/client/TcpAndUdpBootstrap";
 export interface TcpAndUdpServerOptions {
     commandControllers: Constructor[],
     dataControllers: Constructor[],
-}
-
-interface RpcServiceContext extends NetworkServerContext {
 }
 
 
@@ -264,11 +262,13 @@ export class TcpAndUdpServerBootstrap {
      */
     private handleTcpConnection(socket: Socket): void {
         this.clients.add(socket)
-        const context: RpcServiceContext = {
-            getEndpoint: () => ({
-                type: 'socket',
-                endpoint: socket
-            }),
+        const context: NetworkServerContext = {
+            getEndpoint() {
+                return {
+                    type: packageProtocol.stream.value,
+                    endpoint: socket
+                }
+            },
 
             getAddress: () => ({
                 host: this.host,
@@ -367,9 +367,9 @@ export class TcpAndUdpServerBootstrap {
         port: number
     ): void {
 
-        const context: RpcServiceContext = {
+        const context: NetworkServerContext = {
             getEndpoint: () => ({
-                type: 'datagram',
+                type: packageProtocol.datagram.value,
                 endpoint: socket
             }),
             rpcMap: new Map(),
@@ -583,16 +583,4 @@ export class TcpAndUdpServerBootstrap {
         })
     }
 
-
-    // ========================================================
-    // State
-    // ========================================================
-
-    get isListening(): boolean {
-        return this.listening
-    }
-
-    get isStarting(): boolean {
-        return this.starting
-    }
 }

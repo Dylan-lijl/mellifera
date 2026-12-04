@@ -7,7 +7,13 @@ import other from "@/network/Other";
 import StateSyncManager from "@/StateSyncManager";
 import {ConnectionMappingEntity} from "@/db/ConnectionMappingEntity";
 import type {ClientMappingRunData} from "@mellifera/common/stateSync";
-import type {RunStateType} from "@mellifera/common/constant";
+import {
+    packageProtocol,
+    type RunStateType,
+    transportProtocol,
+    type TransportProtocolType
+} from "@mellifera/common/constant";
+import {removeTargetConnection} from "@/network/MapConnectionManager";
 
 export const ConnectionController = defineController("connection",
     class ConnectionController implements ContextAware<NetworkClientContext> {
@@ -17,61 +23,34 @@ export const ConnectionController = defineController("connection",
             this.context = context;
         }
 
-        /*async createCommand(request: { id: number }) {
-            if (!request.id) {
-                return;
-            }
-            const connection = await ConnectionEntity.findOne({
-                where: {
-                    id: request.id,
-                }
-            })
-            if (!connection) {
-                throw new Error("No connection found.");
-            }
-            const success = this.context.connect({host: connection.host, port: connection.port})
-            if (!success) {
-                throw new Error("No connect error.");
-            }
-            try {
-                this.context.rpc.user.auth({token: connection.token})
-                this.context.authed = true;
-                this.context.payload.token = connection.token;
-                this.context.payload.host = connection.host;
-                this.context.payload.port = connection.port;
-            } catch (err) {
-                this.context.clearCommand();
-                throw new Error("认证失败!")
-            }
-        }*/
         @RpcMethod()
         async createData(request: {
-            items: [{ type: 1 | 2, channelId: number, host: string, port: number }],
+            items: [{ type: TransportProtocolType, channelId: number }],
             random: number
         }) {
             const result = {
                 error: [] as number[],
                 success: [] as number[],
             }
-            for (const {host, type, port, channelId} of request.items) {
-                if (type === 1) {
+            for (const {type, channelId} of request.items) {
+                if (type === transportProtocol.tcp.value) {
                     //stream
-                    const channel = await this.context.bootstrap.connectData(controllers, channelId, "stream", host, port);
+                    const channel = await this.context.bootstrap.connectData(controllers, channelId, packageProtocol.stream.value);
                     if (!channel) {
                         result.error.push(channelId)
                         continue
                     }
-                    const rpc = createRpcProxy(serverControllers, this.context);
-                    rpc.user.auth({token: 'x', type: 2})
-                } else if (type === 2) {
+                    const rpc = createRpcProxy(serverControllers, channel.context);
+                    rpc.user.auth({token: this.context.variable!.token, type: 2, channelId})
+                } else if (type === transportProtocol.udp.value) {
                     //datagram
-                    const channel = this.context.bootstrap.connectData(controllers, channelId, "datagram", host, port);
+                    const channel = await this.context.bootstrap.connectData(controllers, channelId, packageProtocol.datagram.value);
                     if (!channel) {
                         result.error.push(channelId)
                         continue
                     }
-                    const rpc = createRpcProxy(serverControllers, this.context);
-                    rpc.user.auth({token: 'x', type: 2})
+                    const rpc = createRpcProxy(serverControllers, channel.context);
+                    rpc.user.auth({token: this.context.variable!.token, type: 2, channelId})
                 } else {
                 }
             }
@@ -136,12 +115,26 @@ export const ConnectionController = defineController("connection",
             if (!request.channelId) {
                 return
             }
+            const variable = this.context.variable!;
             request.channelId.forEach((channelId) => {
                 let socketItem = this.context.bootstrap.dataSockets.get(channelId);
                 if (socketItem) {
                     socketItem.context.available = true;
+                    socketItem.context.variable = {
+                        id: variable.id,
+                        token: variable.token,
+                        channelId,
+                    };
                     return
                 }
             })
+        }
+
+        @RpcMethod({ack: false})
+        async closeSession(request: {
+            mappingId: number
+            sessionId: number
+        }) {
+            await removeTargetConnection(request.mappingId, request.sessionId);
         }
     });

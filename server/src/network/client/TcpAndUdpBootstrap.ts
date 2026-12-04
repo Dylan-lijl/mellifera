@@ -18,6 +18,7 @@ import {
 import {logger} from "@/utils";
 import {registerControllers, RpcDispatcher} from "@/network/RpcDispatcher";
 import {Buffer} from "node:buffer";
+import {packageProtocol, type PackageProtocolType} from "@mellifera/common/constant";
 
 
 // ============================================================
@@ -203,23 +204,17 @@ export class TcpAndUdpBootstrap {
     async connectData(
         controllers: Constructor[],
         channelId: number,
-        type: 'stream',
-        host: string,
-        port: number,
+        type: typeof packageProtocol.stream.value,
     ): Promise<StreamChannel>;
     async connectData(
         controllers: Constructor[],
         channelId: number,
-        type: 'datagram',
-        host: string,
-        port: number,
+        type: typeof packageProtocol.datagram.value,
     ): Promise<DatagramChannel>;
     async connectData(
         controllers: Constructor[],
         channelId: number,
-        type: 'stream' | 'datagram',
-        host: string,
-        port: number,
+        type: PackageProtocolType,
     ): Promise<StreamChannel | DatagramChannel> {
         if (!this.cmdStream?.context?.available) {
             throw new Error('命令连接尚未认证');
@@ -229,24 +224,22 @@ export class TcpAndUdpBootstrap {
             throw new Error(`数据通道已存在: ${channelId}`);
         }
 
-        if (!Number.isInteger(port) || port < 1 || port > 65535) {
-            throw new Error(`无效端口: ${port}`);
+        if (!Number.isInteger(this.port) || this.port < 1 || this.port > 65535) {
+            throw new Error(`无效端口: ${this.port}`);
         }
 
         try {
-            const isStream = type === 'stream';
+            const isStream = type === packageProtocol.stream.value;
             const channel = isStream
-                ? await this.connectTcp(controllers, channelId, host, port)
-                : await this.createUdp(controllers, channelId, host, port);
+                ? await this.connectTcp(controllers, channelId, this.host, this.port)
+                : await this.createUdp(controllers, channelId, this.host, this.port);
 
             // 避免创建期间命令连接已经断开
             if (!this.cmdStream?.context?.available) {
                 (isStream ? (channel as StreamChannel).socket.destroy() : (channel as DatagramChannel).socket.close());
                 throw new Error('命令连接已断开');
             }
-
             this.dataSockets.set(channel.channelId, channel);
-
             return channel;
         } catch (error) {
             throw error;
@@ -282,7 +275,7 @@ export class TcpAndUdpBootstrap {
         });
         const context: RpcServiceContext = {
             getEndpoint: () => ({
-                type: 'socket',
+                type: packageProtocol.stream.value,
                 endpoint: socket,
             }),
             rpcMap: new Map(),
@@ -395,7 +388,7 @@ export class TcpAndUdpBootstrap {
         });
         const context: RpcServiceContext = {
             getEndpoint: () => ({
-                type: 'datagram',
+                type: packageProtocol.datagram.value,
                 endpoint: socket,
             }),
             rpcMap: new Map(),

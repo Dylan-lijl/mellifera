@@ -1,16 +1,17 @@
 import type {Socket} from "node:net";
 import dgram from "node:dgram";
 import type {Result} from "@mellifera/common/Result";
+import {packageProtocol} from "@mellifera/common/constant";
 import type {TcpAndUdpBootstrap} from "@/network/client/TcpAndUdpBootstrap";
 import type {RpcDispatcher, RpcProxy} from "@/network/RpcDispatcher";
 
 export interface NetEndpoint {
-    type: 'socket',
+    type: typeof packageProtocol.stream.value,
     endpoint: Socket
 }
 
 export interface DatagramEndpoint {
-    type: 'datagram',
+    type: typeof packageProtocol.datagram.value,
     endpoint: dgram.Socket
 }
 
@@ -21,6 +22,7 @@ export type RpcHandler = (
 export interface ContextVariable {
     token: string
     id: number
+    channelId?: number
 }
 
 export interface NetworkContext {
@@ -41,4 +43,11 @@ export interface NetworkClientContext extends NetworkServerContext {
 
 export interface ContextAware<T extends NetworkContext> {
     setContext: (context: T) => void
+}
+export interface AddressInfo {
+    host:string,
+    port:number
+}
+export interface RemoteAddressInfoAware {
+    setAddress: (info:AddressInfo) => void
 }

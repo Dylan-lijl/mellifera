@@ -1,56 +1,63 @@
-import {ConnectionEntity} from "@/db/ConnectionEntity";
 import manager from "@/network/GlobalNetworkManager";
 import type {ContextAware, NetworkServerContext} from "@/types/network";
 import {defineController, RpcMethod} from "@/utils/network";
+import mapPortServiceManager from "@/network/MapPortServiceManager";
+import {getOrCreateRpcProxy} from "@/network/RpcDispatcher";
+import clientCommandControllers from '../../client/command'
+import {checkEmptyById, checkException} from "@mellifera/common";
+import {SYSTEM_ERROR} from '@mellifera/common/ResultCode'
+import {ClientEntity} from "@/db/ClientEntity";
 
 export const UserController = defineController("user",
     class UserController implements ContextAware<NetworkServerContext> {
         context: NetworkServerContext = null as unknown as NetworkServerContext;
 
         @RpcMethod({ack: false})
-        async auth(request: { token: string, type: 1 | 2 }) {
-            const connection = await ConnectionEntity.findOne({
+        async auth(request: { token: string, type: 1 | 2, channelId: number }) {
+            const client = await ClientEntity.findOne({
                 where: {
                     token: request.token
                 }
             })
-            if (!connection) {
-                throw new Error("No connection found for this request");
-            }
-            if (!connection.enabled) {
-                throw new Error("No connection enabled for this request");
-            }
-            if(request.type!==2){
+            checkEmptyById(client);
+            checkException(!client.enabled,SYSTEM_ERROR);
+            if (request.type !== 2) {
                 throw new Error("命令连接请求错误");
             }
-            let command = manager.commandMap.get(connection.id);
-            if (command === null) {
+            console.log('数据认证 Context', {
+                dispatcher: this.context.dispatcher,
+                methods: [...this.context.dispatcher.methods.keys()]
+            });
+            let command = manager.commandMap.get(client.id);
+            if (!command) {
                 //说明命令连接不存在
                 let count = 1;
                 while (count <= 3) {
                     await new Promise<void>((resolve) => {
                         setTimeout(() => {
-                            command = manager.commandMap.get(connection.id);
+                            command = manager.commandMap.get(client.id);
                             resolve();
                         }, 10 * count)
                     })
                     count++;
                 }
             }
-            if (command === null) {
-                throw new Error("No connection found for this request");
+            checkException(!command, SYSTEM_ERROR)
+            if (!manager.dataMap.get(client.id)) {
+                manager.dataMap.set(client.id, []);
             }
-            if (!manager.dataMap.get(connection.id)) {
-                manager.dataMap.set(connection.id, []);
-            }
-            const item = manager.dataMap.get(connection.id);
-            if (!item) {
-                throw new Error("No connection found for this request");
-            }
-            item.push(this.context);
+            const item = manager.dataMap.get(client.id);
+            checkException(!item, SYSTEM_ERROR)
+            item!.push(this.context);
             //更新上下文信息
-            this.context.variable = {token: connection.token, id: connection.id};
+            this.context.variable = {token: client.token, id: client.id, channelId: request.channelId};
             this.context.available = true;
+            await getOrCreateRpcProxy(clientCommandControllers, command!).connection.passData({channelId: [request.channelId]});
+            mapPortServiceManager.resolveDataConnect(
+                client.id,
+                this.context.getEndpoint().type, // 根据实际数据连接类型传入
+                this.context
+            );
         }
 
         setContext(context: NetworkServerContext): void {
