@@ -97,15 +97,17 @@ export const UserController = defineController("user",
                     logger.error(`开启监听映射端口服务失败 (${client.id}):`, err);
                 }
             })();
+            const now = Date.now();
             //更新上下文信息
-            this.context.variable = {token: client.token, id: client.id};
+            this.context.variable = {token: client.token, id: client.id,lastRequestTime: now};
             this.context.available = true;
             //添加状态
             StateSyncManager.getState().server.connected.set(client.id, {
                 id: client.id,
                 state: runState.running.value,
                 connected: new Map(),
-                error: {message: null}
+                error: {message: null},
+                channels: new Map(),
             });
         }
 

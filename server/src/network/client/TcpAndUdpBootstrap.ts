@@ -246,6 +246,35 @@ export class TcpAndUdpBootstrap {
         }
     }
 
+    async closeData(channelId: number) {
+        const channel = this.dataSockets.get(channelId);
+        if (!channel) {
+            return
+        }
+        this.dataSockets.delete(channelId);
+        if (channel.type === 'stream') {
+            if (!channel.socket.destroyed) {
+                channel.context.available = false;
+                return (async () => {
+                    channel.socket.destroy();
+                    if (channel.waitQueue.length) {
+                        await Promise.allSettled(channel.waitQueue)
+                    }
+                })()
+            }
+        } else if (channel.type === 'datagram') {
+            if (!channel.socket.disconnect) {
+                channel.context.available = false;
+                return (async () => {
+                    channel.socket.close();
+                    if (channel.waitQueue.length) {
+                        await Promise.allSettled(channel.waitQueue)
+                    }
+                })()
+            }
+        }
+    }
+
     // ========================================================
     // TCP Connect
     // ========================================================
@@ -553,29 +582,7 @@ export class TcpAndUdpBootstrap {
         }
         if (this.dataSockets.size) {
             const tasks: Promise<void>[] = [];
-            this.dataSockets.forEach((v) => {
-                if (v.type === 'stream') {
-                    if (!v.socket.destroyed) {
-                        tasks.push((async () => {
-                            v.socket.destroy();
-                            if (v.waitQueue.length) {
-                                await Promise.allSettled(v.waitQueue)
-                            }
-                        })())
-                    }
-                    v.context.available = false;
-                } else if (v.type === 'datagram') {
-                    if (!v.socket.disconnect) {
-                        tasks.push((async () => {
-                            v.socket.close();
-                            if (v.waitQueue.length) {
-                                await Promise.allSettled(v.waitQueue)
-                            }
-                        })())
-                    }
-                    v.context.available = false;
-                }
-            });
+            this.dataSockets.forEach(({channelId}) => tasks.push(this.closeData(channelId)));
             await Promise.all(tasks)
         }
         this.dataSockets.clear();

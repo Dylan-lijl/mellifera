@@ -159,6 +159,7 @@ export class TcpAndUdpServerBootstrap {
 
     private port = 0
     private readonly clients = new Set<Socket>()
+    private readonly addressMap = new Map<string, NetworkServerContext>();
     private readonly options: TcpAndUdpServerOptions;
 
     constructor(options: TcpAndUdpServerOptions) {
@@ -209,7 +210,7 @@ export class TcpAndUdpServerBootstrap {
         // UDP Message
         // ----------------------------------------------------
 
-        this.handleUdpSocket(udpSocket, host, port)
+        this.handleUdpSocket(udpSocket)
 
         // ----------------------------------------------------
         // Error
@@ -363,36 +364,38 @@ export class TcpAndUdpServerBootstrap {
      */
     private handleUdpSocket(
         socket: DatagramSocket,
-        host: string,
-        port: number
     ): void {
-
-        const context: NetworkServerContext = {
-            getEndpoint: () => ({
-                type: packageProtocol.datagram.value,
-                endpoint: socket
-            }),
-            rpcMap: new Map(),
-            getAddress: () => ({
-                host,
-                port
-            }),
-            dispatcher: new RpcDispatcher((data) => writeUdp(socket, encodeFrame(data), {
-                address: host,
-                family: host.includes("::") ? "IPv6" : "IPv4",
-                port,
-            } as RemoteInfo), {
-                encode(value: any): Buffer {
-                    return encodePayload(value)
-                },
-                decode<T = any>(buffer: Buffer): T {
-                    return decodePayload(buffer) as T;
-                }
-            }, {timeout: 15 * 1000}),
-            available: false
-        }
-        registerControllers(this.options.dataControllers, context);
         socket.on('message', (message, remoteInfo) => {
+            const {address, port} = remoteInfo;
+            const key = address + ":" + port;
+            let context = this.addressMap.get(key);
+            if (!context) {
+                context = this.addressMap.set(key, {
+                    getEndpoint: () => ({
+                        type: packageProtocol.datagram.value,
+                        endpoint: socket
+                    }),
+                    rpcMap: new Map(),
+                    getAddress: () => ({
+                        host: address,
+                        port
+                    }),
+                    dispatcher: new RpcDispatcher((data) => writeUdp(socket, encodeFrame(data), {
+                        address,
+                        family: address.includes("::") ? "IPv6" : "IPv4",
+                        port,
+                    } as RemoteInfo), {
+                        encode(value: any): Buffer {
+                            return encodePayload(value)
+                        },
+                        decode<T = any>(buffer: Buffer): T {
+                            return decodePayload(buffer) as T;
+                        }
+                    }, {timeout: 15 * 1000}),
+                    available: false
+                }).get(key)!;
+                registerControllers(this.options.dataControllers, context);
+            }
             void this.handleUdpMessage(
                 context.dispatcher,
                 message,
@@ -409,7 +412,9 @@ export class TcpAndUdpServerBootstrap {
         })
 
         socket.once('close', () => {
-            context.available = false
+            this.addressMap.forEach(v => {
+                v.available = false;
+            })
         })
     }
 

@@ -14,6 +14,7 @@ import {
     type TransportProtocolType
 } from "@mellifera/common/constant";
 import {removeTargetConnection} from "@/network/MapConnectionManager";
+import {ByIdDefinition, type ByIdRequest} from "@mellifera/common/entity";
 
 export const ConnectionController = defineController("connection",
     class ConnectionController implements ContextAware<NetworkClientContext> {
@@ -63,7 +64,14 @@ export const ConnectionController = defineController("connection",
                 await other.disconnectConnection(this.context.variable.id);
             }
         }
-
+        @RpcMethod({ack: false})
+        async disconnectData(request:ByIdRequest){
+            const {id:channelId} = ByIdDefinition.parse(request);
+            if (!this.context.variable?.id) {
+                return;
+            }
+            await other.disconnectData(this.context.variable.id,channelId)
+        }
         @RpcMethod()
         async updateMappingRuntimeData(request: { id: number; runningPort: number, state: RunStateType }[]) {
             const clientId = this.context.variable?.id;
@@ -105,6 +113,7 @@ export const ConnectionController = defineController("connection",
                     state: line.state,
                     runningPort: line.runningPort,
                     connectionId: item.id,
+                    startTime: new Date().getTime(),
                 });
             }
             item.connected = result;
@@ -124,6 +133,7 @@ export const ConnectionController = defineController("connection",
                         id: variable.id,
                         token: variable.token,
                         channelId,
+                        lastRequestTime: new Date().getTime(),
                     };
                     return
                 }

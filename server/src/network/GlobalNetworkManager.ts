@@ -29,6 +29,10 @@ export class GlobalNetworkManager {
             for (const data of dataList) {
                 data.available = false;
                 this.shutdown(data.getEndpoint());
+                //关闭定时任务
+                if (data.variable?.scheduledTaskId) {
+                    clearInterval(data.variable.scheduledTaskId);
+                }
             }
         }
         // 4. 关闭命令连接
@@ -61,6 +65,36 @@ export class GlobalNetworkManager {
                 logger.error(`关闭端口映射失败，ID: ${id}`, error);
             }
         }
+    }
+
+    async disconnectData(clientCommandControllers: Constructor[], command: NetworkServerContext, data: NetworkServerContext) {
+        const clientId = command.variable?.id;
+        if (clientId === undefined) {
+            await this.disconnectCommand(clientCommandControllers, command);
+            return;
+        }
+        const dataList = this.dataMap.get(clientId);
+        // 3. 关闭关联的数据连接
+        if (!dataList || dataList.length === 0) {
+            return;
+        }
+        //找到对应索引数据项删除
+        const index = dataList.findIndex(item => item.variable?.channelId === data.variable?.channelId);
+        if (index !== -1) {
+            //删除
+            dataList.splice(index, 1);
+            return;
+        }
+        data.available = false;
+        //通知客户端关闭
+        (getOrCreateRpcProxy(clientCommandControllers,command) as any).connection
+        this.shutdown(data.getEndpoint());
+        //关闭定时任务
+        if (data.variable?.scheduledTaskId) {
+            clearInterval(data.variable?.scheduledTaskId);
+        }
+        //移除
+        StateSyncManager.getState().server.connected.get(clientId);
     }
 
     // 统一关闭网络 Endpoint

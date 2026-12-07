@@ -1,10 +1,13 @@
 import {DataController} from './DataController'
 import {UserController} from './UserController'
+import {CommandController} from './CommandController'
 export {
     DataController,
-    UserController
+    UserController,
+    CommandController
 }
 export default [
     DataController,
-    UserController
+    UserController,
+    CommandController
 ]

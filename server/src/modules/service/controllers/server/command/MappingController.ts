@@ -72,6 +72,6 @@ export const MappingController = defineController("mapping", class MappingContro
     @RpcMethod()
     async closeSession(request:ByIdRequest){
         const {id} = ByIdDefinition.parse(request);
-        mapPortServiceManager.closeSession(id);
+        await mapPortServiceManager.closeSession(id);
     }
 });

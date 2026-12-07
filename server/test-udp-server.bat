@@ -1,0 +1,1 @@
+python -c "import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(('0.0.0.0',8000)); print('UDP server listening on 8000'); exec('while True:\n data,addr=s.recvfrom(65535)\n print(f\\\"收到 {addr}: {data.decode(errors=\\\"replace\\\")}\\\")\n s.sendto(b\\\"response: \\\"+data,addr)')"

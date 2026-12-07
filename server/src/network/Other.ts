@@ -37,6 +37,17 @@ export class Other {
         }
     }
 
+    async disconnectData(connectId: number, channelId: number): Promise<void> {
+        const runData = StateSyncManager.getState().connection.details.get(connectId);
+        if (runData) {
+            runData.channels.delete(channelId);
+        }
+        const context = this.connected.get(connectId);
+        if (context) {
+            await context.bootstrap.closeData(channelId);
+        }
+    }
+
     async updateMappingRuntimeData(
         clientId: number,
         items: { id: number; port?: number, state: RunStateType }[],
@@ -63,6 +74,7 @@ export class Other {
                 clientId,
                 runningPort,
                 state: item.state,
+                startTime: Date.now(),
             });
 
             mappingRuntimeData.push({

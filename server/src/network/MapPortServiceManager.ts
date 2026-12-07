@@ -66,6 +66,12 @@ const sessionIdGenerator = {
         return this.id++;
     }
 }
+const channelIdGenerator = {
+    id: 1,
+    next() {
+        return this.id++;
+    }
+}
 type RuntimeSession = {
     clientId: number
     mappingId: number
@@ -176,7 +182,7 @@ class MapPortServiceManager {
                         .connection.createData({
                             items: [{
                                 type: transportType,
-                                channelId: 0
+                                channelId: channelIdGenerator.next()
                             }],
                             random: 1
                         });
@@ -261,6 +267,23 @@ class MapPortServiceManager {
         }
     }
 
+    /**
+     * 关闭指定映射的所有 Session
+     */
+    private async closeSessionsByMappingId(mappingId: number): Promise<void> {
+        const sessionIds: number[] = [];
+
+        for (const [sessionId, session] of this.sessionMap) {
+            if (session.mappingId === mappingId) {
+                sessionIds.push(sessionId);
+            }
+        }
+
+        await Promise.allSettled(
+            sessionIds.map(sessionId => this.closeSession(sessionId))
+        );
+    }
+
     // ----------------------------------------------------------------
     // TCP / UDP 数据处理
     // ----------------------------------------------------------------
@@ -342,7 +365,7 @@ class MapPortServiceManager {
                 throw new Error('客户端命令连接不存在');
             }
 
-            checkException(client.available, SYSTEM_ERROR);
+            checkException(!client.available, SYSTEM_ERROR);
 
             // 获取 UDP 数据连接
             const checked = await this.selectDataConnect(
@@ -735,6 +758,7 @@ class MapPortServiceManager {
             // 已经关闭
         }
     }
+
     async writeSession(
         sessionId: number,
         data: Buffer
@@ -745,6 +769,7 @@ class MapPortServiceManager {
         }
         await session.write(data)
     }
+
     /**
      * 统一关闭监听服务。
      */
@@ -818,7 +843,6 @@ class MapPortServiceManager {
         port: number,
         type: TransportProtocolType
     ): Promise<boolean> {
-
         const line = this.map.get(port);
 
         if (!line) {
@@ -831,20 +855,19 @@ class MapPortServiceManager {
         if (!isTcp && !isUdp) {
             return false;
         }
-
         const slot = isTcp ? 'tcp' : 'udp';
         const runtime = line[slot];
-
         if (!runtime) {
             return false;
         }
-
+        // 先从管理结构中移除，避免新请求继续使用
         delete line[slot];
-
         if (!line.tcp && !line.udp) {
             this.map.delete(port);
         }
-
+        // 先关闭这个映射的所有活动 Session
+        await this.closeSessionsByMappingId(runtime.id);
+        // 再关闭监听服务
         await this.closeRuntime(runtime.server);
 
         return true;

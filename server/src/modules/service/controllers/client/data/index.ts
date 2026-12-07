@@ -1,8 +1,11 @@
 import {DataController} from "./DataController";
+import {CommandController} from "./CommandController";
 
 export {
-    DataController
+    DataController,
+    CommandController
 }
 export default [
-    DataController
+    DataController,
+    CommandController
 ]

@@ -22,7 +22,9 @@ export type RpcHandler = (
 export interface ContextVariable {
     token: string
     id: number
-    channelId?: number
+    channelId?: number,
+    lastRequestTime: number,
+    scheduledTaskId?: NodeJS.Timeout
 }
 
 export interface NetworkContext {
@@ -30,7 +32,7 @@ export interface NetworkContext {
     available: boolean,
     dispatcher: RpcDispatcher,
     rpcMap: Map<string, RpcProxy<unknown>>,
-    variable?: ContextVariable
+    variable?: ContextVariable,
 }
 
 export interface NetworkServerContext extends NetworkContext {
@@ -44,10 +46,12 @@ export interface NetworkClientContext extends NetworkServerContext {
 export interface ContextAware<T extends NetworkContext> {
     setContext: (context: T) => void
 }
+
 export interface AddressInfo {
-    host:string,
-    port:number
+    host: string,
+    port: number
 }
+
 export interface RemoteAddressInfoAware {
-    setAddress: (info:AddressInfo) => void
+    setAddress: (info: AddressInfo) => void
 }

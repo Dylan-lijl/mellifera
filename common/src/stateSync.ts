@@ -1,4 +1,3 @@
-import {AppInfo} from "./types";
 import {RunStateType} from "./constant";
 
 export interface StateData {
@@ -24,23 +23,35 @@ export interface StateData {
 export interface MappingRunData {
     id: number,
     runningPort: number,
-    state:RunStateType,
+    state: RunStateType,
+    startTime: number | null,
 }
+
 export interface ServerMappingRunData extends MappingRunData {
     clientId: number,
 }
+
 export interface ClientMappingRunData extends MappingRunData {
     connectionId: number,
     remoteId: number,
 }
-
+export interface ChannelRunData {
+    id: number
+    runningPort: number
+    state: RunStateType
+    lastRequestTime: number | null
+}
+/**
+ * 连接信息
+ */
 export interface ConnectionRunData<T extends MappingRunData> {
     state: RunStateType,
     id: number,
     error: {
         message: string | null | undefined
     },
-    connected: Map<number, T>
+    channels: Map<number,ChannelRunData>
+    connected: Map<number, T>,
 }
 
 export interface StateSnapshot<T> {
