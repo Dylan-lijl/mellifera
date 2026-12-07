@@ -174,7 +174,8 @@ export class ConnectionService {
             id,
             state: runState.idle.value,
             error: {message: null},
-            connected: new Map()
+            connected: new Map(),
+            channels:new Map()
         }))
         // 已经建立 RPC 客户端，直接复用
         if (context?.bootstrap?.state?.cmdState) {
@@ -206,7 +207,7 @@ export class ConnectionService {
             //发送验证信息
             await serverRpc?.user?.auth({token: connection.token, type: 1, channelId: -1});
             //绑定
-            bootstrap.cmdStream.context.variable = {token: connection.token, id}
+            bootstrap.cmdStream.context.variable = {token: connection.token, id,lastRequestTime:Date.now()}
             bootstrap.cmdStream.context.available = true;
             runData.state = runState.running.value
         } catch (error: any) {
