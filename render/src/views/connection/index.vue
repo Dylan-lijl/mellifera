@@ -37,7 +37,7 @@
         <div class="connection-header">
           <div class="connection-info">
             <div class="connection-icon">
-              {{ index }}
+              {{ index + 1 }}
             </div>
 
             <div class="connection-detail">
@@ -62,6 +62,17 @@
           </div>
 
           <div class="connection-actions">
+            <n-tooltip v-if="store.syncData.connection.details.get(item.id)?.state===runState.running.value">
+              <template #trigger>
+                <n-button type="info" size="small" :quaternary="!showChannel" @click="showChannel = !showChannel">{{
+                    channelMap.get(item.id)?.stream.length ?? 0
+                  }}/{{ channelMap.get(item.id)?.datagram.length ?? 0 }}
+                </n-button>
+              </template>
+              {{ channelMap.get(item.id)?.stream.length ?? 0 }}条{{
+                packageProtocol.stream.label
+              }},{{ channelMap.get(item.id)?.datagram.length ?? 0 }}条{{ packageProtocol.datagram.label }}
+            </n-tooltip>
             <n-button
                 v-if="store.syncData.connection.details.get(item.id)?.state===runState.running.value"
                 size="small"
@@ -101,9 +112,63 @@
             </NPopconfirm>
           </div>
         </div>
-
-        <n-divider/>
-
+        <div v-if="showChannel">
+          <n-divider/>
+          <div style="text-align: right">
+            <n-popover>
+              <template #trigger>
+                <n-button type="info" quaternary>添加</n-button>
+              </template>
+              <div v-for="line in packageProtocolOptions">
+                <n-button type="default" quaternary @click="()=>createChannel(item.id,line.value)">
+                  {{ line.label }}
+                </n-button>
+              </div>
+            </n-popover>
+          </div>
+          <SupperTable
+              :columns="channelColumns"
+              :data="[...(store.syncData.connection.details.get(item.id)?.channels?.values() ?? [])]"
+              :row-key="(row) => row.id"
+              :bordered="false"
+              :single-line="false"
+              size="small"
+          >
+            <template #render="{row,column}">
+              <template v-if="column.key==='type'">
+                <template v-if="packageProtocolOptions.find(line => row.type === line.value)">
+                  <NTag :color="packageProtocolOptions.find(line => row.type === line.value)!.color">
+                    {{ packageProtocolOptions.find(line => row.type === line.value)!.label }}
+                  </NTag>
+                </template>
+                <template v-else>
+                  未知
+                </template>
+              </template>
+              <template v-else-if="column.key==='state'">
+                <template v-if="runStateOptions.find(line => row.state === line.value)">
+                  <NTag :color="runStateOptions.find(line => row.state === line.value)!.color">
+                    {{ runStateOptions.find(line => row.state === line.value)!.label }}
+                  </NTag>
+                </template>
+                <template v-else>
+                  未知
+                </template>
+              </template>
+              <template v-else-if="column.key==='lastRequestTime'">
+                {{ formatDateTime(row.lastRequestTime) }}
+              </template>
+              <template v-else-if="column.key==='actions'">
+                <n-button type="warning" size="small" quaternary @click="()=>closeChannel(item.id,row.id)">关闭
+                </n-button>
+              </template>
+              <template v-else>
+                {{ (row as any)[column.key] }}
+              </template>
+            </template>
+          </SupperTable>
+        </div>
+        <n-divider></n-divider>
         <div class="mapping-header">
           <div class="mapping-title">
             <span>端口映射</span>
@@ -340,10 +405,17 @@ import type {
 } from "@mellifera/common/entity";
 import {useStore} from "@/store";
 import Detail from "./detail.vue"
-import {contentContainer, runState, transportProtocolOptions} from "@mellifera/common/constant";
+import {
+  contentContainer,
+  packageProtocol,
+  packageProtocolOptions, type PackageProtocolType,
+  runState, runStateOptions,
+  transportProtocolOptions
+} from "@mellifera/common/constant";
 import type {SuperTableColumn} from "@/types";
 import {formatDateTime, extractErrorMessage} from "@/util";
 import MappingDetail from "@/views/server/mappingDetail.vue";
+import type {ChannelRunData} from "@mellifera/common/stateSync";
 
 const dialog = useDialog()
 const store = useStore();
@@ -370,6 +442,7 @@ const connection = ref<{
   },
 });
 const mappingMap = ref(new Map<number, ListConnectionMappingResponse[]>());
+const showChannel = ref<boolean>(false);
 
 async function reloadData() {
   if (store.apiState.service.connection.searchAndPage.requesting.size) {
@@ -393,6 +466,43 @@ async function reloadMappingData(connectionId: number) {
   }
 }
 
+const channelColumns: SuperTableColumn<ChannelRunData> = reactive([
+  {
+    title: 'channelId',
+    key: 'id',
+    minWidth: 80,
+    resizable: true,
+  },
+  {
+    title: '类型',
+    key: 'type',
+    minWidth: 80,
+    resizable: true,
+  }, {
+    title: '本地端口',
+    key: 'runningPort',
+    minWidth: 80,
+    resizable: true,
+  }, {
+    title: '最后请求时间',
+    key: 'lastRequestTime',
+    minWidth: 150,
+    resizable: true,
+  }, {
+    title: '状态',
+    key: 'state',
+    minWidth: 60,
+    resizable: true,
+  },
+  {
+    title: '操作',
+    key: 'actions',
+    minWidth: 60,
+    maxWidth: 150,
+    align: 'right',
+    fixed: 'right',
+  },
+])
 const mappingColumns: SuperTableColumn<ListConnectionMappingResponse> = reactive([
   {
     title: '主键',
@@ -510,6 +620,53 @@ async function handleDisconnect(item: ListConnectionResponse) {
   } catch (error) {
   }
 }
+
+async function createChannel(id: number, type: PackageProtocolType) {
+  if (store.apiState.service.connection.channel.create.requesting.has(id)) {
+    return;
+  }
+  try {
+    await store.service.connection.channel.create({id, type}).errorMessage(r => extractErrorMessage(r)).get();
+  } catch (error) {
+  }
+}
+
+async function closeChannel(id: number, channelId: number) {
+  if (store.apiState.service.connection.channel.close.requesting.has(id)) {
+    return;
+  }
+  try {
+    await store.service.connection.channel.close({id, channelId}).errorMessage(r => extractErrorMessage(r)).get();
+  } catch (error) {
+  }
+}
+
+const channelMap = computed(() => {
+  const result = new Map<number, {
+    stream: ChannelRunData[];
+    datagram: ChannelRunData[];
+  }>();
+
+  store.syncData.connection.details.forEach((item, id) => {
+    const channels = {
+      stream: [] as ChannelRunData[],
+      datagram: [] as ChannelRunData[]
+    };
+
+    if (item.state === runState.running.value) {
+      item.channels?.forEach(channel => {
+        (channel.type === packageProtocol.stream.value
+                ? channels.stream
+                : channels.datagram
+        ).push(channel);
+      });
+    }
+
+    result.set(id, channels);
+  });
+
+  return result;
+});
 
 function handleEdit(item: ListConnectionResponse) {
   infoDesc.value.data = item;

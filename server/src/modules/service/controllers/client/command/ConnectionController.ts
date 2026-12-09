@@ -1,20 +1,17 @@
 import type {ContextAware, NetworkClientContext} from "@/types/network";
-import controllers from '../data'
-import serverControllers from '../../server/data'
 import {defineController, RpcMethod} from "@/utils/network";
-import {createRpcProxy} from "@/network/RpcDispatcher";
 import other from "@/network/Other";
 import StateSyncManager from "@/StateSyncManager";
 import {ConnectionMappingEntity} from "@/db/ConnectionMappingEntity";
 import type {ClientMappingRunData} from "@mellifera/common/stateSync";
 import {
-    packageProtocol,
+    connectionType,
+    type PackageProtocolType, runState,
     type RunStateType,
-    transportProtocol,
-    type TransportProtocolType
 } from "@mellifera/common/constant";
 import {removeTargetConnection} from "@/network/MapConnectionManager";
 import {ByIdDefinition, type ByIdRequest} from "@mellifera/common/entity";
+import {controller} from "@/modules/service/controllers";
 
 export const ConnectionController = defineController("connection",
     class ConnectionController implements ContextAware<NetworkClientContext> {
@@ -26,35 +23,27 @@ export const ConnectionController = defineController("connection",
 
         @RpcMethod()
         async createData(request: {
-            items: [{ type: TransportProtocolType, channelId: number }],
+            items: [{ type: PackageProtocolType, channelId: number }],
             random: number
         }) {
             const result = {
                 error: [] as number[],
                 success: [] as number[],
             }
+            const tasks:Promise<void>[] = []
             for (const {type, channelId} of request.items) {
-                if (type === transportProtocol.tcp.value) {
-                    //stream
-                    const channel = await this.context.bootstrap.connectData(controllers, channelId, packageProtocol.stream.value);
-                    if (!channel) {
-                        result.error.push(channelId)
-                        continue
-                    }
-                    const rpc = createRpcProxy(serverControllers, channel.context);
-                    rpc.user.auth({token: this.context.variable!.token, type: 2, channelId})
-                } else if (type === transportProtocol.udp.value) {
-                    //datagram
-                    const channel = await this.context.bootstrap.connectData(controllers, channelId, packageProtocol.datagram.value);
-                    if (!channel) {
-                        result.error.push(channelId)
-                        continue
-                    }
-                    const rpc = createRpcProxy(serverControllers, channel.context);
-                    rpc.user.auth({token: this.context.variable!.token, type: 2, channelId})
-                } else {
+                const channel = await this.context.bootstrap.connectData(channelId, type);
+                if (!channel) {
+                    result.error.push(channelId)
+                    continue
                 }
+                tasks.push(controller.server.data(channel.context).user.auth({
+                    token: this.context.variable!.token,
+                    type: connectionType.data.value,
+                    channelId
+                }))
             }
+            await Promise.all(tasks);
             return result;
         }
 
@@ -64,14 +53,16 @@ export const ConnectionController = defineController("connection",
                 await other.disconnectConnection(this.context.variable.id);
             }
         }
+
         @RpcMethod({ack: false})
-        async disconnectData(request:ByIdRequest){
-            const {id:channelId} = ByIdDefinition.parse(request);
+        async disconnectData(request: ByIdRequest) {
+            const {id: channelId} = ByIdDefinition.parse(request);
             if (!this.context.variable?.id) {
                 return;
             }
-            await other.disconnectData(this.context.variable.id,channelId)
+            await other.disconnectData(this.context.variable.id, channelId)
         }
+
         @RpcMethod()
         async updateMappingRuntimeData(request: { id: number; runningPort: number, state: RunStateType }[]) {
             const clientId = this.context.variable?.id;
@@ -127,15 +118,26 @@ export const ConnectionController = defineController("connection",
             const variable = this.context.variable!;
             request.channelId.forEach((channelId) => {
                 let socketItem = this.context.bootstrap.dataSockets.get(channelId);
-                if (socketItem) {
-                    socketItem.context.available = true;
-                    socketItem.context.variable = {
-                        id: variable.id,
-                        token: variable.token,
-                        channelId,
-                        lastRequestTime: new Date().getTime(),
-                    };
-                    return
+                if (!socketItem) {
+                    return;
+                }
+                socketItem.context.available = true;
+                socketItem.context.variable = {
+                    id: variable.id,
+                    token: variable.token,
+                    channelId,
+                    lastRequestTime: new Date().getTime(),
+                };
+
+                const channels = StateSyncManager.getState().connection.details.get(variable.id)?.channels;
+                if (channels) {
+                    channels.set(channelId, {
+                        id: channelId,
+                        runningPort: socketItem.context.getLocalAddress().port,
+                        type: socketItem.context.type,
+                        state: runState.running.value,
+                        lastRequestTime: Date.now(),
+                    });
                 }
             })
         }

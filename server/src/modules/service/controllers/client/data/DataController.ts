@@ -7,9 +7,8 @@ import StateSyncManager from "@/StateSyncManager";
 import {checkEmptyById, checkException} from "@mellifera/common";
 import {runState} from '@mellifera/common/constant'
 import {SYSTEM_ERROR} from '@mellifera/common/ResultCode'
-import {getOrCreateRpcProxy} from "@/network/RpcDispatcher";
-import serverCommandControllers from '../../server/command'
 import {getTargetConnection, sendToTarget} from '@/network/MapConnectionManager'
+import {controller} from "@/modules/service/controllers";
 //
 
 export const DataController = defineController("data",
@@ -39,7 +38,7 @@ export const DataController = defineController("data",
             } catch (error) {
                 //获取对应的命令连接,断开session
                 if (this.context.bootstrap.cmdStream?.context) {
-                    await getOrCreateRpcProxy(serverCommandControllers, this.context.bootstrap.cmdStream.context)
+                    await controller.server.command(this.context.bootstrap.cmdStream.context)
                         .mapping.closeSession({id: request.sessionId});
                 }
             }

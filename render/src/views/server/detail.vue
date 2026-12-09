@@ -8,7 +8,7 @@ import {
   NSwitch,
   NSpace,
   type FormInst,
-  type FormRules, useMessage,
+  type FormRules,
 } from 'naive-ui'
 import type {
   ListClientResponse,
@@ -16,7 +16,6 @@ import type {
 import {useStore} from "@/store";
 import {createClient} from '@mellifera/common/factory';
 import {extractErrorMessage} from "@/util";
-const message = useMessage();
 const props = defineProps<{
   data?: ListClientResponse | null
 }>()

@@ -2,14 +2,12 @@ import manager from "@/network/GlobalNetworkManager";
 import type {ContextAware, NetworkServerContext} from "@/types/network";
 import {defineController, RpcMethod} from "@/utils/network";
 import mapPortServiceManager from "@/network/MapPortServiceManager";
-import {getOrCreateRpcProxy} from "@/network/RpcDispatcher";
-import clientCommandControllers from '../../client/command'
-import clientDataControllers from '../../client/data'
 import {checkEmptyById, checkException} from "@mellifera/common";
 import {SYSTEM_ERROR} from '@mellifera/common/ResultCode'
 import {ClientEntity} from "@/db/ClientEntity";
 import StateSyncManager from "@/StateSyncManager";
-import {runState} from "@mellifera/common/constant";
+import {connectionType, type ConnectionTypeType, runState} from "@mellifera/common/constant";
+import {controller} from "@/modules/service/controllers";
 //15秒
 const delay = 15_000;
 export const UserController = defineController("user",
@@ -17,7 +15,7 @@ export const UserController = defineController("user",
         context: NetworkServerContext = null as unknown as NetworkServerContext;
 
         @RpcMethod({ack: false})
-        async auth(request: { token: string, type: 1 | 2, channelId: number }) {
+        async auth(request: { token: string, type: ConnectionTypeType, channelId: number }) {
             const client = await ClientEntity.findOne({
                 where: {
                     token: request.token
@@ -25,13 +23,11 @@ export const UserController = defineController("user",
             })
             checkEmptyById(client);
             checkException(!client.enabled, SYSTEM_ERROR);
-            if (request.type !== 2) {
+            if (request.type !== connectionType.data.value) {
                 throw new Error("命令连接请求错误");
             }
-            console.log('数据认证 Context', {
-                dispatcher: this.context.dispatcher,
-                methods: [...this.context.dispatcher.methods.keys()]
-            });
+            //这里先发送ping请求来刷新客户端信息,解决数据报端口获取问题
+            await controller.client.data(this.context).command.ping();
             let command = manager.commandMap.get(client.id);
             if (!command) {
                 //说明命令连接不存在
@@ -61,7 +57,7 @@ export const UserController = defineController("user",
                 lastRequestTime: new Date().getTime()
             };
             this.context.available = true;
-            await getOrCreateRpcProxy(clientCommandControllers, command!).connection.passData({channelId: [request.channelId]});
+            await controller.client.command( command!).connection.passData({channelId: [request.channelId]});
             mapPortServiceManager.resolveDataConnect(
                 client.id,
                 this.context.getEndpoint().type, // 根据实际数据连接类型传入
@@ -73,7 +69,7 @@ export const UserController = defineController("user",
                 //检测时间
                 const lastRequestTime = this.context.variable!.lastRequestTime;
                 if (lastRequestTime + delay * 2 <= Date.now()) {
-                    await getOrCreateRpcProxy(clientDataControllers, this.context).command.ping();
+                    await controller.client.data( this.context).command.ping();
                     //同步页面信息
                     const channelData = StateSyncManager.getState().server.connected.get(client.id)?.channels?.get(request.channelId);
                     if (channelData) {
@@ -82,16 +78,17 @@ export const UserController = defineController("user",
                     this.context.variable!.lastRequestTime = now;
                     return;
                 }
-                await manager.disconnectData(clientCommandControllers, command!, this.context)
+                await manager.disconnectData(command!, this.context)
             }, delay);
             //更新信息
             const connectData = StateSyncManager.getState().server.connected.get(client.id);
             if (connectData) {
                 connectData.channels.set(request.channelId, {
                     id: request.channelId,
-                    runningPort: this.context.getAddress().port,
+                    runningPort: this.context.getRemoteAddress().port,
                     state: runState.running.value,
                     lastRequestTime: Date.now(),
+                    type: this.context.type
                 })
             }
         }

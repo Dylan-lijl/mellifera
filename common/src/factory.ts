@@ -34,8 +34,7 @@ export function createSyncState(): StateData {
         },
         server: {
             state: runState.idle.value,
-            port: null,
-            host: null,
+            addresses: [],
             error: null,
             connected: new Map(),
         },

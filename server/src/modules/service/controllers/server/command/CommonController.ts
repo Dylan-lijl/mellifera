@@ -1,7 +1,10 @@
 import {defineController, RpcMethod} from "@/utils/network";
 import type {ContextAware, NetworkServerContext} from "@/types/network";
 import manager from "@/network/GlobalNetworkManager";
-import clientCommandControllers from '../../client/command'
+import {checkException} from "@mellifera/common";
+import mapPortServiceManager from "@/network/MapPortServiceManager";
+import {SYSTEM_ERROR} from "@mellifera/common/ResultCode";
+import type {PackageProtocolType} from "@mellifera/common/constant";
 
 export const CommonController = defineController("common",
     class CommonController implements ContextAware<NetworkServerContext> {
@@ -17,7 +20,13 @@ export const CommonController = defineController("common",
                 if (command.variable?.token !== this.context.variable?.token) {
                     continue;
                 }
-                await manager.disconnectCommand(clientCommandControllers, command);
+                await manager.disconnectCommand(command);
             }
+        }
+
+        @RpcMethod()
+        async notifyCreateData(request: { type: PackageProtocolType }) {
+            checkException(!this.context, SYSTEM_ERROR);
+            await mapPortServiceManager.createDataConnectInternal(this.context, request.type, true);
         }
     });

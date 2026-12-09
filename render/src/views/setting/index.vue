@@ -49,8 +49,6 @@ import {useStore} from '@/store'
 import {onMounted, ref} from 'vue'
 import type {StoreKey} from '@mellifera/common/constant'
 import {extractErrorMessage} from "@/util";
-import {useMessage} from "naive-ui";
-const message = useMessage()
 const requesting = ref({
   remove: new Set<string>(),
 })

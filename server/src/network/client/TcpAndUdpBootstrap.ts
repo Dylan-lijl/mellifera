@@ -19,6 +19,7 @@ import {logger} from "@/utils";
 import {registerControllers, RpcDispatcher} from "@/network/RpcDispatcher";
 import {Buffer} from "node:buffer";
 import {packageProtocol, type PackageProtocolType} from "@mellifera/common/constant";
+import {controller} from "@/modules/service/controllers";
 
 
 // ============================================================
@@ -183,7 +184,7 @@ export class TcpAndUdpBootstrap {
      * 连接服务端。
      *
      */
-    async connectCmd(controllers: Constructor[]): Promise<void> {
+    async connectCmd(): Promise<void> {
         if (this.starting || this.cmdStream?.context?.available) {
             throw new Error('Bootstrap 已连接或正在连接');
         }
@@ -191,7 +192,7 @@ export class TcpAndUdpBootstrap {
         this.host = this.options.host;
         this.port = this.options.port;
         try {
-            let {channelId, ...channel} = await this.connectTcp(controllers, 0, this.host, this.port);
+            let {channelId, ...channel} = await this.connectTcp(controller.client.commandControllers(), 0, this.host, this.port);
             this.cmdStream = channel;
         } catch (error) {
             await this.close();
@@ -202,17 +203,18 @@ export class TcpAndUdpBootstrap {
     }
 
     async connectData(
-        controllers: Constructor[],
         channelId: number,
         type: typeof packageProtocol.stream.value,
     ): Promise<StreamChannel>;
     async connectData(
-        controllers: Constructor[],
         channelId: number,
         type: typeof packageProtocol.datagram.value,
     ): Promise<DatagramChannel>;
     async connectData(
-        controllers: Constructor[],
+        channelId: number,
+        type: PackageProtocolType,
+    ): Promise<StreamChannel | DatagramChannel>;
+    async connectData(
         channelId: number,
         type: PackageProtocolType,
     ): Promise<StreamChannel | DatagramChannel> {
@@ -231,8 +233,8 @@ export class TcpAndUdpBootstrap {
         try {
             const isStream = type === packageProtocol.stream.value;
             const channel = isStream
-                ? await this.connectTcp(controllers, channelId, this.host, this.port)
-                : await this.createUdp(controllers, channelId, this.host, this.port);
+                ? await this.connectTcp(controller.client.dataControllers(),channelId, this.host, this.port)
+                : await this.createUdp(channelId, this.host, this.port);
 
             // 避免创建期间命令连接已经断开
             if (!this.cmdStream?.context?.available) {
@@ -279,7 +281,7 @@ export class TcpAndUdpBootstrap {
     // TCP Connect
     // ========================================================
 
-    private async connectTcp(controllers: Constructor[], channelId: number, host: string, port: number) {
+    private async connectTcp(controllers:Constructor[],channelId: number, host: string, port: number) {
         const socket = net.createConnection({
             host,
             port,
@@ -308,10 +310,13 @@ export class TcpAndUdpBootstrap {
                 endpoint: socket,
             }),
             rpcMap: new Map(),
-            getAddress: () => ({
+            getRemoteAddress: () => ({
                 host: this.host,
                 port: this.port,
             }),
+            getLocalAddress: () => {
+                return {host: socket.localAddress ?? '', port: socket.localPort ?? -1}
+            },
             dispatcher: new RpcDispatcher(async (frame) => {
                 await writeTcp(socket, encodeFrame(frame))
             }, {
@@ -328,6 +333,7 @@ export class TcpAndUdpBootstrap {
             }),
             bootstrap: this,
             available: false,
+            type: packageProtocol.stream.value
         };
         registerControllers(controllers, context);
         // ----------------------------------------------------
@@ -387,7 +393,7 @@ export class TcpAndUdpBootstrap {
     // UDP Bind
     // ========================================================
 
-    private async createUdp(controllers: Constructor[], channelId: number, host: string, port: number) {
+    private async createUdp(channelId: number, host: string, port: number) {
 
         const udpType = host.includes(':')
             ? 'udp6'
@@ -421,10 +427,13 @@ export class TcpAndUdpBootstrap {
                 endpoint: socket,
             }),
             rpcMap: new Map(),
-            getAddress: () => ({
+            getRemoteAddress: () => ({
                 host: host,
                 port: port,
             }),
+            getLocalAddress: () => {
+                return {host: socket.address().address, port: socket.address().port}
+            },
             bootstrap: this,
             dispatcher: new RpcDispatcher(async (frame) => {
                 await writeUdp(socket, encodeFrame(frame), host, port)
@@ -441,18 +450,17 @@ export class TcpAndUdpBootstrap {
                 }
             }),
             available: false,
+            type: packageProtocol.datagram.value
         };
 
-        registerControllers(
-            controllers,
-            context
-        );
+        registerControllers(controller.client.dataControllers(), context);
 
         // ----------------------------------------------------
         // UDP Message
         // ----------------------------------------------------
 
         socket.on('message', (message, remoteInfo) => {
+            context.getRemoteAddress = () => ({host: remoteInfo.address, port: remoteInfo.port});
             void this.handleUdpMessage(
                 context.dispatcher,
                 message,

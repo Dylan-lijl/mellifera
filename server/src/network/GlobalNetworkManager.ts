@@ -2,15 +2,14 @@ import type {DatagramEndpoint, NetEndpoint, NetworkServerContext} from "@/types/
 import StateSyncManager from "@/StateSyncManager";
 import {logger} from "@/utils";
 import MapPortServiceManager from "@/network/MapPortServiceManager";
-import {getOrCreateRpcProxy} from "@/network/RpcDispatcher";
-import type {Constructor} from "@/network/client/TcpAndUdpBootstrap";
 import {packageProtocol} from "@mellifera/common/constant";
+import {controller} from "@/modules/service/controllers";
 
 export class GlobalNetworkManager {
     commandMap = new Map<number, NetworkServerContext>()
     dataMap = new Map<number, NetworkServerContext[]>()
 
-    async disconnectCommand(clientCommandControllers: Constructor[], command: NetworkServerContext) {
+    async disconnectCommand(command: NetworkServerContext) {
         const connected = StateSyncManager.getState().server.connected;
         const clientId = command.variable?.id;
         if (clientId === undefined) {
@@ -38,7 +37,7 @@ export class GlobalNetworkManager {
         // 4. 关闭命令连接
         command.available = false;
         //发送断开连接事件
-        (getOrCreateRpcProxy(clientCommandControllers, command) as any).connection.disconnect();
+        controller.client.command(command).connection.disconnect();
         this.shutdown(command.getEndpoint());
         // 5. 查找需要关闭的端口映射
         const mappingIds = new Set<number>();
@@ -67,10 +66,10 @@ export class GlobalNetworkManager {
         }
     }
 
-    async disconnectData(clientCommandControllers: Constructor[], command: NetworkServerContext, data: NetworkServerContext) {
+    async disconnectData(command: NetworkServerContext, data: NetworkServerContext) {
         const clientId = command.variable?.id;
         if (clientId === undefined) {
-            await this.disconnectCommand(clientCommandControllers, command);
+            await this.disconnectCommand(command);
             return;
         }
         const dataList = this.dataMap.get(clientId);
@@ -87,8 +86,12 @@ export class GlobalNetworkManager {
         }
         data.available = false;
         //通知客户端关闭
-        (getOrCreateRpcProxy(clientCommandControllers,command) as any).connection
-        this.shutdown(data.getEndpoint());
+        await controller.client.command(command).connection.disconnectData({id:data.variable?.channelId!})
+        if(data.type===packageProtocol.datagram.value){
+            //todo
+        }else{
+            this.shutdown(data.getEndpoint());
+        }
         //关闭定时任务
         if (data.variable?.scheduledTaskId) {
             clearInterval(data.variable?.scheduledTaskId);

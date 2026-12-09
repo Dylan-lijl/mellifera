@@ -22,6 +22,10 @@ export default defineApiHandler(ServiceApiDefinition, {
             stop: ConnectionService.mapping.stop,
             start: ConnectionService.mapping.start,
             remove: ConnectionService.mapping.remove,
+        },
+        channel: {
+            create: ConnectionService.channel.create,
+            close: ConnectionService.channel.close
         }
     },
     client: {

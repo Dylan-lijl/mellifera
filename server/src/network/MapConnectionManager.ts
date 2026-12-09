@@ -1,7 +1,5 @@
 import type {DatagramEndpoint, NetEndpoint, NetworkClientContext} from "@/types/network";
 import {transportProtocol} from "@mellifera/common/constant";
-import {getOrCreateRpcProxy} from "@/network/RpcDispatcher";
-import serverDataControllers from '@/modules/service/controllers/server/data'
 import {MappingEntity} from "@/db/MappingEntity";
 import net from 'node:net'
 import dgram from 'node:dgram'
@@ -9,6 +7,7 @@ import {logger} from "@/utils";
 import {ConnectionMappingEntity} from "@/db/ConnectionMappingEntity";
 import {checkEmptyById, checkException} from "@mellifera/common";
 import {SYSTEM_ERROR} from "@mellifera/common/ResultCode";
+import {controller} from "@/modules/service/controllers";
 
 export const cache = new Map<string, Promise<Service>>()
 
@@ -108,7 +107,7 @@ export async function getTargetConnection(
             case transportProtocol.tcp.value:
                 socket = await connectTcp(mapping, sessionId)
                 socket.endpoint.on("data", chunk => {
-                    getOrCreateRpcProxy(serverDataControllers, context).data.relay({
+                    controller.server.data( context).data.relay({
                         mappingId: id,
                         sessionId,
                         data: Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
@@ -119,7 +118,7 @@ export async function getTargetConnection(
             case transportProtocol.udp.value:
                 socket = await connectUdp(mapping, sessionId);
                 socket.endpoint.on("message", chunk => {
-                    getOrCreateRpcProxy(serverDataControllers, context).data.relay({
+                    controller.server.data(context).data.relay({
                         mappingId: id,
                         sessionId,
                         data: chunk

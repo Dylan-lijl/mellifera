@@ -11,7 +11,6 @@ import {checkContextAvailable, defineController, RpcMethod} from "@/utils/networ
 import type {ContextAware, NetworkServerContext} from "@/types/network";
 import {checkEmptyById, checkException} from "@mellifera/common";
 import other from "@/network/Other";
-import clientCommandControllers from "@/modules/service/controllers/client/command";
 import mapPortServiceManager from "@/network/MapPortServiceManager";
 
 export const MappingController = defineController("mapping", class MappingController implements ContextAware<NetworkServerContext> {
@@ -57,7 +56,7 @@ export const MappingController = defineController("mapping", class MappingContro
         const item = await MappingEntity.findByPk(id);
         checkEmptyById(item);
         checkException(item.clientId !== this.context.variable!.id,ILLEGAL_ACCESS)
-        await other.startMappingServer(item, clientCommandControllers);
+        await other.startMappingServer(item);
     }
     @RpcMethod()
     async stop(request:ByIdRequest){
@@ -66,7 +65,7 @@ export const MappingController = defineController("mapping", class MappingContro
         const item = await MappingEntity.findByPk(id);
         checkEmptyById(item);
         checkException(item.clientId !== this.context.variable!.id,ILLEGAL_ACCESS)
-        await other.stopMappingServer(item, clientCommandControllers);
+        await other.stopMappingServer(item);
         return true;
     }
     @RpcMethod()

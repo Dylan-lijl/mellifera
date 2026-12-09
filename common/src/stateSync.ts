@@ -1,4 +1,4 @@
-import {RunStateType} from "./constant";
+import {PackageProtocolType, RunStateType} from "./constant";
 
 export interface StateData {
     system: {
@@ -10,8 +10,7 @@ export interface StateData {
     },
     server: {
         state: RunStateType,
-        port: number | null,
-        host: string | null,
+        addresses: { host: string, port: number ,type:PackageProtocolType}[],
         error: string | null,
         connected: Map<number, ConnectionRunData<ServerMappingRunData>>,
     },
@@ -35,12 +34,15 @@ export interface ClientMappingRunData extends MappingRunData {
     connectionId: number,
     remoteId: number,
 }
+
 export interface ChannelRunData {
     id: number
-    runningPort: number
+    runningPort: number,
+    type: PackageProtocolType
     state: RunStateType
     lastRequestTime: number | null
 }
+
 /**
  * 连接信息
  */
@@ -50,7 +52,7 @@ export interface ConnectionRunData<T extends MappingRunData> {
     error: {
         message: string | null | undefined
     },
-    channels: Map<number,ChannelRunData>
+    channels: Map<number, ChannelRunData>
     connected: Map<number, T>,
 }
 

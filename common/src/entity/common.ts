@@ -1,5 +1,11 @@
 import z from "zod";
-import {networkType, NetworkType, networkTypeOptions} from "../constant";
+import {
+    networkType,
+    NetworkType,
+    networkTypeOptions, packageProtocol, packageProtocolOptions, PackageProtocolType,
+    transportProtocolOptions,
+    TransportProtocolType
+} from "../constant";
 
 export const DeleteByIdDefinition = z.object({
     id: z.int().min(1),
@@ -69,5 +75,20 @@ export const ServerConfig = z.object({
         });
     }
 });
-
+export const ChannelCreateDefinition = ByIdDefinition.extend({
+    type:  z.union(
+        packageProtocolOptions.map(item => z.literal(item.value)) as [
+            z.ZodLiteral<PackageProtocolType>,
+            z.ZodLiteral<PackageProtocolType>,
+            ...z.ZodLiteral<PackageProtocolType>[]
+        ]
+    ).describe("连接类型"),
+})
+export interface ChannelCreateRequest extends z.infer<typeof ChannelCreateDefinition> {
+}
+export const ChannelCloseDefinition = ByIdDefinition.extend({
+    channelId: z.number().int()
+})
+export interface ChannelCloseRequest extends z.infer<typeof ChannelCloseDefinition> {
+}
 export type ServerConfig = z.infer<typeof ServerConfig>;

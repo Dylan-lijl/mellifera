@@ -1,8 +1,22 @@
 import {app} from "electron";
 import log from 'electron-log';
 import {isReactive, isReadonly, toRaw} from "@vue/reactivity";
+import dgram from "node:dgram";
+import net from "node:net";
 
 export const logger = app.isPackaged ? log : console;
+export function getLocalAddress(server: net.Server | dgram.Socket) {
+    const address = server.address();
+
+    if (!address || typeof address === 'string') {
+        throw new Error('无法获取本地绑定地址');
+    }
+
+    return {
+        host: address.address,
+        port: address.port
+    };
+}
 export function deepToRaw<T>(value: T): T {
     if (isReactive(value) || isReadonly(value)) {
         value = toRaw(value);

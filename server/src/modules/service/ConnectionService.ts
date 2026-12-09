@@ -10,7 +10,9 @@ import {
     type UpdateConnectionMappingRequest, DeleteByIdDefinition, type ConnectionMappingModel,
     CreateConnectionMappingDefinition,
     UpdateConnectionMappingDefinition, type ListConnectionMappingResponse, type ListConnectionMappingRequest,
-    ListConnectionMappingRequestDefinition, type ByIdRequest
+    ListConnectionMappingRequestDefinition, type ByIdRequest, type ChannelCreateRequest, ChannelCreateDefinition,
+    type ChannelCloseRequest,
+    ChannelCloseDefinition
 } from "@mellifera/common/entity"
 import {ConnectionEntity, type ConnectionField} from '@/db/ConnectionEntity'
 import {ResultApiException} from "@mellifera/common/CustomException";
@@ -26,15 +28,13 @@ import StateSyncManager from "@/StateSyncManager";
 import {runState} from "@mellifera/common/constant";
 import {mapGetOrCreate} from "@mellifera/common/util";
 import {SELECTION_DISABELD} from "@mellifera/common/ResultCode";
-import controllers from './controllers/client/command'
-import serverControllers from './controllers/server/command'
 import {NOT_CONNECTED} from "@mellifera/common/ResultCode";
 import type {MappingEntity} from "@/db/MappingEntity";
 import {ConnectionMappingEntity} from "@/db/ConnectionMappingEntity";
 import {TcpAndUdpBootstrap} from "@/network/client/TcpAndUdpBootstrap";
-import {getOrCreateRpcProxy} from "@/network/RpcDispatcher";
 import other from "@/network/Other";
-import {checkEmptyById} from "@mellifera/common";
+import {checkEmptyById, checkException} from "@mellifera/common";
+import {controller} from "@/modules/service/controllers";
 
 export class ConnectionService {
 
@@ -175,7 +175,7 @@ export class ConnectionService {
             state: runState.idle.value,
             error: {message: null},
             connected: new Map(),
-            channels:new Map()
+            channels: new Map()
         }))
         // 已经建立 RPC 客户端，直接复用
         if (context?.bootstrap?.state?.cmdState) {
@@ -199,15 +199,15 @@ export class ConnectionService {
         });
         mapGetOrCreate(other.connected, id, () => ({bootstrap: bootstrap, token: connection.token, id}))
         try {
-            await bootstrap.connectCmd(controllers)
+            await bootstrap.connectCmd()
             if (!bootstrap.cmdStream?.context) {
                 throw new ResultApiException(SYSTEM_ERROR)
             }
-            const serverRpc = getOrCreateRpcProxy(serverControllers, bootstrap.cmdStream.context);
+            const serverRpc = controller.server.command(bootstrap.cmdStream.context);
             //发送验证信息
             await serverRpc?.user?.auth({token: connection.token, type: 1, channelId: -1});
             //绑定
-            bootstrap.cmdStream.context.variable = {token: connection.token, id,lastRequestTime:Date.now()}
+            bootstrap.cmdStream.context.variable = {token: connection.token, id, lastRequestTime: Date.now()}
             bootstrap.cmdStream.context.available = true;
             runData.state = runState.running.value
         } catch (error: any) {
@@ -223,14 +223,36 @@ export class ConnectionService {
         try {
             // 先通知服务器
             if (context?.bootstrap?.cmdStream?.context) {
-                await getOrCreateRpcProxy(
-                    serverControllers,
+                await controller.server.command(
                     context.bootstrap.cmdStream.context
                 )?.common?.disconnect({});
             }
         } finally {
             // 本地统一清理
             await other.disconnectConnection(id);
+        }
+    }
+
+    channel = {
+        /**
+         * 创建连接
+         * @param request 连接id
+         */
+        async create(request: ChannelCreateRequest) {
+            const {id, type} = ChannelCreateDefinition.parse(request)
+            const connectionData = StateSyncManager.getState().connection.details.get(id);
+            const context = other.connected.get(id);
+            //未连接 todo
+            checkException(!connectionData || connectionData?.state !== runState.running.value || !context?.bootstrap.cmdStream?.context, SYSTEM_ERROR)
+            await controller.server.command(context?.bootstrap.cmdStream?.context!).common.notifyCreateData({type})
+        },
+        /**
+         * 关闭连接
+         * @param request channelId
+         */
+        async close(request: ChannelCloseRequest) {
+            const {id,channelId} = ChannelCloseDefinition.parse(request)
+            await other.disconnectDataFromSelf(id,channelId)
         }
     }
 
@@ -262,7 +284,7 @@ export class ConnectionService {
                     throw new ResultApiException(NOT_CONNECTED);
                 }
                 // 3. 获取服务端最新映射
-                const remoteEntities = await getOrCreateRpcProxy(serverControllers, context.bootstrap.cmdStream.context).mapping.list({});
+                const remoteEntities = await controller.server.command(context.bootstrap.cmdStream.context).mapping.list({});
                 // 4. 建立索引，方便比较
                 const localMap = new Map(
                     localEntities.map(entity => [entity.remoteId, entity]),
@@ -341,7 +363,7 @@ export class ConnectionService {
             if (!context || !context.bootstrap?.state.cmdState || !context.bootstrap.cmdStream?.context) {
                 throw new ResultApiException(ADD_DATA_EXCEPTION)
             }
-            const rpc = getOrCreateRpcProxy(serverControllers, context.bootstrap.cmdStream.context);
+            const rpc = controller.server.command(context.bootstrap.cmdStream.context);
             const id = await rpc.mapping.add({...config});
             if (!id) {
                 throw new ResultApiException(ADD_DATA_EXCEPTION)
@@ -382,7 +404,7 @@ export class ConnectionService {
                 if (!context || !context.bootstrap?.state.cmdState || !context.bootstrap.cmdStream?.context) {
                     throw new ResultApiException(UPDATE_DATA_EXCEPTION)
                 }
-                const rpc = getOrCreateRpcProxy(serverControllers, context.bootstrap.cmdStream.context);
+                const rpc = controller.server.command(context.bootstrap.cmdStream.context);
                 await rpc.mapping.update({
                     ...config,
                 });
@@ -421,7 +443,7 @@ export class ConnectionService {
             //启动
             const c = other.connected.get(entity.connectionId);
             checkEmptyById(!c?.bootstrap.cmdStream?.context?.available, SYSTEM_ERROR)
-            await getOrCreateRpcProxy(serverControllers, c!.bootstrap!.cmdStream!.context).mapping.stop({id: entity.remoteId});
+            await controller.server.command(c!.bootstrap!.cmdStream!.context).mapping.stop({id: entity.remoteId});
         },
         start: async (request: ByIdRequest) => {
             const {id} = ByIdDefinition.parse(request);
@@ -433,7 +455,7 @@ export class ConnectionService {
             }
             const c = other.connected.get(entity.connectionId);
             checkEmptyById(!c?.bootstrap.cmdStream?.context?.available, SYSTEM_ERROR)
-            await getOrCreateRpcProxy(serverControllers, c!.bootstrap!.cmdStream!.context).mapping.start({id: entity.remoteId});
+            await controller.server.command(c!.bootstrap!.cmdStream!.context).mapping.start({id: entity.remoteId});
         },
         remove: async (request: DeleteByIdRequest) => {
             const {id} = DeleteByIdDefinition.parse(request);
@@ -445,7 +467,7 @@ export class ConnectionService {
             if (!context || !context.bootstrap?.state.cmdState || !context.bootstrap.cmdStream?.context) {
                 throw new ResultApiException(UPDATE_DATA_EXCEPTION)
             }
-            const rpc = getOrCreateRpcProxy(serverControllers, context.bootstrap.cmdStream.context);
+            const rpc = controller.server.command(context.bootstrap.cmdStream.context);
             // 先删除服务端映射
             await rpc.mapping.remove({
                 id: entity.remoteId,

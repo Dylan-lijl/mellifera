@@ -1,15 +1,15 @@
 import StateSyncManager from "@/StateSyncManager";
 import {runState, type RunStateType} from "@mellifera/common/constant";
 import {ResultApiException} from "@mellifera/common/CustomException";
-import {type Constructor, TcpAndUdpBootstrap} from "@/network/client/TcpAndUdpBootstrap";
+import {TcpAndUdpBootstrap} from "@/network/client/TcpAndUdpBootstrap";
 import type {NetworkServerContext} from "@/types/network";
 import type {ServerMappingRunData} from "@mellifera/common/stateSync";
-import {getOrCreateRpcProxy} from "@/network/RpcDispatcher";
 import mapPortServiceManager from "@/network/MapPortServiceManager";
 import type {MappingEntity} from "@/db/MappingEntity";
 import GlobalNetworkManager from "@/network/GlobalNetworkManager";
 import {checkEmptyById, checkException} from "@mellifera/common";
 import {IS_DISABLED} from "@mellifera/common/ResultCode";
+import {controller} from "@/modules/service/controllers";
 
 export class Other {
     connected = new Map<number, { bootstrap: TcpAndUdpBootstrap, token: string, id: number }>()
@@ -21,9 +21,9 @@ export class Other {
         }
         runData.state = runState.stopping.value;
         runData.error.message = null;
+        runData.channels.clear();
         const context = this.connected.get(id);
         this.connected.delete(id);
-
         try {
             await context?.bootstrap.close()
         } catch (e: any) {
@@ -48,10 +48,18 @@ export class Other {
         }
     }
 
+    async disconnectDataFromSelf(connectId: number, channelId: number): Promise<void> {
+        const context = this.connected.get(connectId);
+        if (!context?.bootstrap?.cmdStream?.context) {
+            return
+        }
+        //发送断联
+        await this.disconnectData(connectId, channelId);
+    }
+
     async updateMappingRuntimeData(
         clientId: number,
         items: { id: number; port?: number, state: RunStateType }[],
-        clientCommandControllers: Constructor[],
         context?: NetworkServerContext,
     ) {
         const runtimeData = StateSyncManager.getState()
@@ -85,13 +93,12 @@ export class Other {
         }
         runtimeData.connected = map;
         if (context) {
-            await (getOrCreateRpcProxy(clientCommandControllers, context) as any)
-                .connection
+            await controller.client.command(context).connection
                 .updateMappingRuntimeData(mappingRuntimeData);
         }
     }
 
-    async startMappingServer(entity: MappingEntity | null, clientCommandControllers: Constructor[]) {
+    async startMappingServer(entity: MappingEntity | null) {
         checkEmptyById(entity);
         checkException(!entity.enabled, IS_DISABLED)
         const connected = StateSyncManager.getState().server.connected.get(entity.clientId)?.connected;
@@ -109,10 +116,10 @@ export class Other {
         })
         await other.updateMappingRuntimeData(entity.clientId, mapPortServiceManager.findByClientId(entity.clientId)
                 .map(({id, port}) => ({id, port, state: runState.running.value}))
-            , clientCommandControllers, GlobalNetworkManager.commandMap.get(entity.clientId))
+            , GlobalNetworkManager.commandMap.get(entity.clientId))
     }
 
-    async stopMappingServer(entity: MappingEntity | null, clientCommandControllers: Constructor[]) {
+    async stopMappingServer(entity: MappingEntity | null) {
         checkEmptyById(entity);
         const connected = StateSyncManager.getState().server.connected.get(entity.clientId)?.connected;
         //如果不是运行状态,说明已经被其他线程处理完或正在处理
@@ -123,7 +130,7 @@ export class Other {
         await mapPortServiceManager.removeById(entity.id)
         await other.updateMappingRuntimeData(entity.clientId, mapPortServiceManager.findByClientId(entity.clientId)
                 .map(({id, port}) => ({id, port, state: runState.running.value}))
-            , clientCommandControllers, GlobalNetworkManager.commandMap.get(entity.clientId))
+            , GlobalNetworkManager.commandMap.get(entity.clientId))
     }
 }
 

@@ -191,6 +191,7 @@ const client = reactive<{
       key: 'actions',
       width: 140,
       fixed: 'right',
+      align: 'right',
       resizable: true,
     },
   ]
@@ -380,6 +381,7 @@ const mapping = reactive<{
       key: 'actions',
       width: 140,
       fixed: 'right',
+      align: 'right',
       resizable: true,
     },
   ]

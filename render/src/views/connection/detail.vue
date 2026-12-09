@@ -9,7 +9,7 @@ import {
   NSwitch,
   NSpace,
   type FormInst,
-  type FormRules, useDialog, useMessage,
+  type FormRules, useDialog,
 } from 'naive-ui'
 import type {
   ListConnectionResponse,
@@ -18,7 +18,6 @@ import {useStore} from "@/store";
 import {createConnection} from '@mellifera/common/factory';
 import {extractErrorMessage} from "@/util";
 
-const message = useMessage();
 const props = defineProps<{
   data?: ListConnectionResponse | null
 }>()

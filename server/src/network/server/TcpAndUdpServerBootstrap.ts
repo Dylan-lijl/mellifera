@@ -20,19 +20,9 @@ import {
 } from '@/utils/network'
 import {Buffer} from "node:buffer";
 import {registerControllers, RpcDispatcher} from "../RpcDispatcher"
-import {logger} from "@/utils";
-import type {Constructor} from "@/network/client/TcpAndUdpBootstrap";
+import {getLocalAddress, logger} from "@/utils";
 import {packageProtocol} from "@mellifera/common/constant";
-
-
-// ============================================================
-// Types
-// ============================================================
-
-export interface TcpAndUdpServerOptions {
-    commandControllers: Constructor[],
-    dataControllers: Constructor[],
-}
+import {controller} from "@/modules/service/controllers";
 
 
 // ============================================================
@@ -83,6 +73,7 @@ function writeTcp(
         }
 
         const onError = (error: Error) => {
+
             finish(error)
         }
 
@@ -160,12 +151,6 @@ export class TcpAndUdpServerBootstrap {
     private port = 0
     private readonly clients = new Set<Socket>()
     private readonly addressMap = new Map<string, NetworkServerContext>();
-    private readonly options: TcpAndUdpServerOptions;
-
-    constructor(options: TcpAndUdpServerOptions) {
-        this.options = options
-    }
-
     // ========================================================
     // Listen
     // ========================================================
@@ -173,17 +158,11 @@ export class TcpAndUdpServerBootstrap {
     /**
      * 启动 TCP 和 UDP 监听。
      */
-    async listen(
-        host: string,
-        port: number
-    ): Promise<void> {
-
+    async listen(host: string, port: number) {
         if (this.listening || this.starting) {
             throw new Error('Server is already listening or starting')
         }
-
         this.starting = true
-
         this.host = host
         this.port = port
 
@@ -240,10 +219,13 @@ export class TcpAndUdpServerBootstrap {
         } catch (error) {
             await this.close()
             throw error
-
         } finally {
             this.starting = false
         }
+        return {
+            datagram: getLocalAddress(udpSocket),
+            stream: getLocalAddress(tcpServer)
+        };
     }
 
 
@@ -270,8 +252,10 @@ export class TcpAndUdpServerBootstrap {
                     endpoint: socket
                 }
             },
-
-            getAddress: () => ({
+            getLocalAddress: () => {
+                return {host: socket.localAddress ?? '', port: socket.localPort ?? -1}
+            },
+            getRemoteAddress: () => ({
                 host: this.host,
                 port: this.port
             }),
@@ -288,9 +272,10 @@ export class TcpAndUdpServerBootstrap {
                     timeout: 15 * 1000
                 }),
             rpcMap: new Map(),
-            available: false
+            available: false,
+            type: packageProtocol.stream.value
         }
-        registerControllers(this.options.commandControllers, context);
+        registerControllers(controller.server.commandControllers(), context);
         const decoder = new TcpFrameDecoder()
         // 保证同一个 TCP 连接内的 RPC 顺序。
         let queue = Promise.resolve()
@@ -376,10 +361,13 @@ export class TcpAndUdpServerBootstrap {
                         endpoint: socket
                     }),
                     rpcMap: new Map(),
-                    getAddress: () => ({
+                    getRemoteAddress: () => ({
                         host: address,
                         port
                     }),
+                    getLocalAddress: () => {
+                        return {host: socket.address().address, port: socket.address().port}
+                    },
                     dispatcher: new RpcDispatcher((data) => writeUdp(socket, encodeFrame(data), {
                         address,
                         family: address.includes("::") ? "IPv6" : "IPv4",
@@ -392,9 +380,10 @@ export class TcpAndUdpServerBootstrap {
                             return decodePayload(buffer) as T;
                         }
                     }, {timeout: 15 * 1000}),
-                    available: false
+                    available: false,
+                    type: packageProtocol.datagram.value
                 }).get(key)!;
-                registerControllers(this.options.dataControllers, context);
+                registerControllers(controller.server.dataControllers(), context);
             }
             void this.handleUdpMessage(
                 context.dispatcher,
@@ -475,6 +464,7 @@ export class TcpAndUdpServerBootstrap {
             const onListening = () => {
                 cleanup()
                 resolve()
+
             }
             server.once('error', onError)
             server.once('listening', onListening)

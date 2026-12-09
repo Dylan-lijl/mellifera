@@ -24,7 +24,6 @@ import type {PageData} from '@mellifera/common/Result'
 import {sequelize} from "@/appContext";
 import {escapeLike} from "@mellifera/common/util";
 import other from "@/network/Other";
-import clientCommandControllers from './controllers/client/command'
 
 function transform(model: any) {
     if (model.enabled !== null && model.enabled !== undefined) {
@@ -216,12 +215,12 @@ export class MappingService {
     start = async (request: ByIdRequest) => {
         const {id} = ByIdDefinition.parse(request);
         const entity = await MappingEntity.findByPk(id)
-        await other.startMappingServer(entity, clientCommandControllers);
+        await other.startMappingServer(entity);
     }
     stop = async (request: ByIdRequest) => {
         const {id} = ByIdDefinition.parse(request);
         const entity = await MappingEntity.findByPk(id)
-        await other.stopMappingServer(entity, clientCommandControllers);
+        await other.stopMappingServer(entity);
     }
 }
 

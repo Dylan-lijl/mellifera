@@ -6,7 +6,6 @@ import {
 import {type AppInfo, NetworkIpInfo} from "../types";
 import type {ReloadType} from "../constant";
 import {
-    ConnectionMappingModel,
     CreateClientRequest, CreateConnectionMappingRequest,
     CreateConnectionRequest, CreateMappingRequest, DeleteByIdRequest, EnabledRequest,
     ByIdRequest, InfoClientResponse,
@@ -16,7 +15,8 @@ import {
     ListConnectionResponse, ListMappingRequest,
     ListMappingResponse,
     SearchAndPageRequest, ServerConfig, UpdateClientRequest,
-    UpdateConnectionMappingRequest, UpdateConnectionRequest, UpdateMappingRequest
+    UpdateConnectionMappingRequest, UpdateConnectionRequest, UpdateMappingRequest, ChannelCreateRequest,
+    ChannelCloseRequest
 } from "../entity";
 import {PageData} from "../Result";
 
@@ -48,6 +48,10 @@ export const ConnectionMappingApiDefinition = {
     start: method<(request: ByIdRequest) => Promise<void>>({wrappers: commonWrapper}),
     stop: method<(request: ByIdRequest) => Promise<void>>({wrappers: commonWrapper}),
 }
+export const ChannelApiDefinition = {
+    create: method<(request: ChannelCreateRequest) => Promise<void>>({wrappers: commonWrapper}),
+    close: method<(request: ChannelCloseRequest) => Promise<void>>({wrappers: commonWrapper}),
+}
 export const ConnectionApiDefinition = {
     searchAndPage: method<(request: SearchAndPageRequest) => Promise<PageData<ListConnectionResponse>>>({wrappers: commonWrapper}),
     getById: method<(request: ByIdRequest) => Promise<InfoConnectionResponse>>({wrappers: commonWrapper}),
@@ -71,7 +75,8 @@ export const ConnectionApiDefinition = {
         wrappers: commonWrapper,
         loading: (request) => request.id
     }),
-    mapping: ConnectionMappingApiDefinition
+    mapping: ConnectionMappingApiDefinition,
+    channel: ChannelApiDefinition
 }
 export const ClientApiDefinition = {
     searchAndPage: method<(request: ListClientRequest) => Promise<PageData<ListClientResponse>>>({wrappers: commonWrapper}),

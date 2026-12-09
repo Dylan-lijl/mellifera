@@ -4,11 +4,8 @@ import type {
     NetworkClientContext,
 } from "@/types/network";
 import StateSyncManager from "@/StateSyncManager";
-import {checkEmptyById, checkException} from "@mellifera/common";
 import {runState} from '@mellifera/common/constant'
-import {SYSTEM_ERROR} from '@mellifera/common/ResultCode'
-import {getOrCreateRpcProxy} from "@/network/RpcDispatcher";
-import dataControllers from '../../server/data'
+import {controller} from "@/modules/service/controllers";
 //
 
 export const CommandController = defineController("command",
@@ -23,16 +20,19 @@ export const CommandController = defineController("command",
         @RpcMethod({ack: false})
         async ping() {
             //根据mappingId获取运行时数据
-            checkEmptyById(this.context.variable?.id);
+            if (!this.context.variable?.id) {
+                return
+            }
             const connectionRunData = StateSyncManager.getState().connection.details.get(this.context.variable.id);
-            checkEmptyById(connectionRunData)
-            checkException(connectionRunData.state !== runState.running.value, SYSTEM_ERROR)
+            if (!connectionRunData || connectionRunData.state !== runState.running.value) {
+                return
+            }
             //更新最后请求时间
             const item = connectionRunData.channels?.get(this.context.variable?.channelId!);
-            if(item){
+            if (item) {
                 item.lastRequestTime = Date.now()
             }
             //马上回应
-            getOrCreateRpcProxy(dataControllers, this.context).command.pong();
+            controller.server.data(this.context).command.pong();
         }
     });

@@ -5,30 +5,17 @@ import {networkType, runState} from "@mellifera/common/constant";
 import {ResultApiException} from "@mellifera/common/CustomException";
 import manager from "@/network/GlobalNetworkManager";
 import {
-    FAILED_TO_START,
-    FAILED_TO_STOP,
     DATA_NOT_FOUND_EXCEPTION,
     INVALID_PORT,
 } from "@mellifera/common/ResultCode";
 import type {NetworkIpInfo} from "@mellifera/common/types";
 import * as os from "node:os";
 import {isIP} from "node:net";
-import type {StateData} from "@mellifera/common/stateSync";
 import {TcpAndUdpServerBootstrap} from "@/network/server/TcpAndUdpServerBootstrap";
-import commandControllers from './controllers/server/command'
-import clientCommandControllers from './controllers/client/command'
-import dataControllers from './controllers/server/data'
-import {getOrCreateRpcProxy} from "@/network/RpcDispatcher";
 import mapPortServiceManager from "@/network/MapPortServiceManager";
 import {logger} from "@/utils";
-
-function resetState(state: StateData): void {
-    state.server.state = runState.idle.value;
-    state.server.host = null;
-    state.server.port = null;
-    state.server.error = null;
-    state.server.connected.clear();
-}
+import {controller} from "@/modules/service/controllers";
+import eventManager, {NetworkEvent} from "@/utils/EventManager";
 
 export class ServerService {
     private server: TcpAndUdpServerBootstrap = null as unknown as TcpAndUdpServerBootstrap;
@@ -78,29 +65,20 @@ export class ServerService {
         if (StateSyncManager.getState().server.state !== runState.idle.value) {
             return;
         }
-        StateSyncManager.getState().server.state = runState.starting.value;
+        const config = await this.getConfig();
+        if (!config) {
+            throw new ResultApiException({...DATA_NOT_FOUND_EXCEPTION, other: '服务配置不存在'})
+        }
+        const host = this.getListenHosts(config);
+        if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
+            throw new ResultApiException({...INVALID_PORT})
+        }
+        this.server = new TcpAndUdpServerBootstrap();
+        await eventManager.emit(NetworkEvent.server.start.running);
         try {
-            const config = await this.getConfig();
-            if (!config) {
-                throw new ResultApiException({...DATA_NOT_FOUND_EXCEPTION, other: '服务配置不存在'})
-            }
-            const host = this.getListenHosts(config);
-            if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
-                throw new ResultApiException({...INVALID_PORT})
-            }
-            this.server = new TcpAndUdpServerBootstrap({
-                commandControllers,
-                dataControllers,
-            });
-            await this.server.listen(host, config.port);
-            StateSyncManager.getState().server.state = runState.running.value;
-            StateSyncManager.getState().server.port = config.port;
-            StateSyncManager.getState().server.host = host;
-            StateSyncManager.getState().server.error = null;
-        } catch (e) {
-            resetState(StateSyncManager.getState());
-            StateSyncManager.getState().server.error = e instanceof Error ? e.message : e + "";
-            throw new ResultApiException({...FAILED_TO_START, other: StateSyncManager.getState().server.error});
+            await eventManager.emit(NetworkEvent.server.start.success, await this.server.listen(host, config.port))
+        } catch (error) {
+            await eventManager.emit(NetworkEvent.server.start.error, {info: error})
         }
     }
     private stopPromise?: Promise<void>;
@@ -111,14 +89,11 @@ export class ServerService {
             return this.stopPromise;
         }
         const state = StateSyncManager.getState().server;
-
         // 只有 running 状态允许停止
         if (state.state !== runState.running.value) {
             return;
         }
-
         this.stopPromise = this.doStop();
-
         try {
             await this.stopPromise;
         } finally {
@@ -127,13 +102,9 @@ export class ServerService {
     };
 
     private async doStop(): Promise<void> {
-        const serverState = StateSyncManager.getState().server;
-
-        serverState.state = runState.stopping.value;
-        serverState.error = null;
-
+        const oldState = StateSyncManager.getState().server.state;
+        await eventManager.emit(NetworkEvent.server.stop.running);
         const errors: string[] = [];
-
         // 统一捕获单项清理异常
         const execute = async (
             name: string,
@@ -154,15 +125,13 @@ export class ServerService {
         try {
             // 1. 获取连接快照，避免遍历期间 Map 被修改
             const commands = [...manager.commandMap.values()];
-
             // 2. 通知所有客户端
             await Promise.all(
                 commands.map(command =>
                     execute(
                         `通知客户端 ${command.variable?.id}`,
                         async () => {
-                            await getOrCreateRpcProxy(
-                                clientCommandControllers,
+                            controller.client.command(
                                 command,
                             )?.connection?.disconnect();
                         },
@@ -175,7 +144,7 @@ export class ServerService {
                 commands.map(command =>
                     execute(
                         `断开客户端 ${command.variable?.id}`,
-                        () => manager.disconnectCommand(clientCommandControllers, command),
+                        () => manager.disconnectCommand(command),
                     ),
                 ),
             );
@@ -198,23 +167,14 @@ export class ServerService {
 
             // 6. 判断是否全部成功
             if (errors.length > 0) {
-                throw new Error(errors.join('\n'));
+                await eventManager.emit(NetworkEvent.server.stop.error, {info: errors.join('\n'), oldState});
+                return
             }
-
-            // 7. 全部成功后重置状态
-            resetState(StateSyncManager.getState());
-
+            await eventManager.emit(NetworkEvent.server.stop.success);
         } catch (error) {
-            const message = error instanceof Error
-                ? error.message
-                : String(error);
-
-            serverState.state = runState.idle.value;
-            serverState.error = message;
-
-            throw new ResultApiException({
-                ...FAILED_TO_STOP,
-                other: message,
+            await eventManager.emit(NetworkEvent.server.stop.error, {
+                info: error,
+                oldState
             });
         }
     };
@@ -241,9 +201,9 @@ export class ServerService {
             return
         }
         try {
-            await getOrCreateRpcProxy(clientCommandControllers, item).connection.disconnect()
+            await controller.client.command(item).connection.disconnect()
         } finally {
-            await manager.disconnectCommand(clientCommandControllers, item);
+            await manager.disconnectCommand(item);
         }
     }
     findClientIdByToken = (token: any) => {

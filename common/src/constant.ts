@@ -27,10 +27,37 @@ export const networkType = {
 export const networkTypeOptions = Object.values(networkType);
 export type NetworkType = typeof networkTypeOptions[number]["value"];
 export const runState = {
-    idle: {label: '空闲', label2:'未连接',value: 1, enabled: true, type: "default"},
-    starting: {label: '启动中',label2:'连接中', value: 2, enabled: true, type: "warning"},
-    running: {label: '已运行',label2:'已连接', value: 3, enabled: true, type: "success"},
-    stopping: {label: '停止中',label2:'断开中', value: 4, enabled: true, type: "error"},
+    idle: {
+        label: '空闲',
+        label2: '未连接',
+        value: 1,
+        enabled: true,
+        type: "default",
+        color: {color: '#fff', textColor: "#333639", borderColor: '#e0e0e6'}
+    },
+    starting: {
+        label: '启动中',
+        label2: '连接中',
+        value: 2,
+        enabled: true,
+        type: "warning",
+        color: {color: '#f0a0201f', textColor: "#f0a020", borderColor: '#f9d69f'}
+    },
+    running: {
+        label: '已运行',
+        label2: '已连接',
+        value: 3,
+        enabled: true,
+        color: {color: '#18a0581a', textColor: "#18a058", borderColor: '#a8dbc1'}
+    },
+    stopping: {
+        label: '停止中',
+        label2: '断开中',
+        value: 4,
+        enabled: true,
+        type: "error",
+        color: {color: '#d0305014', textColor: "#d03050", borderColor: '#f1c3cc'}
+    },
 } as const
 export const runStateOptions = Object.values(runState);
 export type RunStateType = typeof runStateOptions[number]["value"];
@@ -47,8 +74,20 @@ export const connectionType = {
 export const connectionTypeOptions = Object.values(connectionType);
 export type ConnectionTypeType = typeof connectionTypeOptions[number]["value"];
 export const packageProtocol = {
-    stream: {label: '字节流', value: 1, enabled: true, description: "字节流传输"},
-    datagram: {label: '数据报', value: 2, enabled: true, description: "数据报传输"},
+    stream: {
+        label: '字节流',
+        value: 1,
+        enabled: true,
+        description: "字节流传输",
+        color: {color: '#18a0581a', textColor: "#18a058", borderColor: '#a8dbc1'}
+    },
+    datagram: {
+        label: '数据报',
+        value: 2,
+        enabled: true,
+        description: "数据报传输",
+        color: {color: '#2080f01a', textColor: "#2080f0", borderColor: '#acd0f9'}
+    },
 } as const
 export const packageProtocolOptions = Object.values(packageProtocol);
 export type PackageProtocolType = typeof packageProtocolOptions[number]["value"];

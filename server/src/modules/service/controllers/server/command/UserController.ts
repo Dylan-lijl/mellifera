@@ -4,11 +4,10 @@ import {MappingEntity} from "@/db/MappingEntity";
 import {ClientEntity} from "@/db/ClientEntity";
 import mapPortServiceManager from "@/network/MapPortServiceManager";
 import {logger} from "@/utils";
-import {runState, transportProtocolOptions} from "@mellifera/common/constant";
+import {connectionType, type ConnectionTypeType, runState, transportProtocolOptions} from "@mellifera/common/constant";
 import {defineController, RpcMethod} from "@/utils/network";
 import {registerControllers} from "@/network/RpcDispatcher";
 import controllers, {UserController as DataUserController} from '../data'
-import clientCommandControllers from '../../client/command'
 import StateSyncManager from "@/StateSyncManager";
 import other from "@/network/Other";
 import {checkEmptyById, checkException} from "@mellifera/common";
@@ -19,16 +18,16 @@ export const UserController = defineController("user",
         context: NetworkServerContext = null as unknown as NetworkServerContext;
 
         @RpcMethod()
-        async auth(request: { token: string, type: 1 | 2, channelId: number }) {
+        async auth(request: { token: string, type: ConnectionTypeType, channelId: number }) {
             const client = await ClientEntity.findOne({
                 where: {
                     token: request.token
                 }
             })
             checkEmptyById(client);
-            checkException(!client.enabled,SYSTEM_ERROR);
+            checkException(!client.enabled, SYSTEM_ERROR);
             //重构成数据连接
-            if (request.type === 2) {
+            if (request.type === connectionType.data.value) {
                 console.log('切换前', {
                     rpcMap: [...this.context.rpcMap.keys()],
                     methods: [...this.context.dispatcher.methods.keys()]
@@ -45,8 +44,8 @@ export const UserController = defineController("user",
                 return
             }
             const old = manager.commandMap.get(client.id);
-            if (old != null) {
-                await manager.disconnectCommand(clientCommandControllers, old)
+            if (old != null && old !== this.context) {
+                await manager.disconnectCommand(old)
             }
             manager.commandMap.set(client.id, this.context);
             // 异步开启监听（不阻塞当前主流程，但完整捕获异常）
@@ -70,8 +69,7 @@ export const UserController = defineController("user",
                         id: item.id,
                         port: -1,
                         state: runState.starting.value
-                    })), clientCommandControllers, this.context)
-                    // TODO: 还有监听回调处理
+                    })), this.context)
                     await mapPortServiceManager.addListeners(
                         items.map((o) => ({
                             clientId: client.id,
@@ -92,14 +90,14 @@ export const UserController = defineController("user",
                         id: item.id,
                         port: item.port,
                         state: runState.running.value
-                    })), clientCommandControllers, this.context)
+                    })), this.context)
                 } catch (err) {
                     logger.error(`开启监听映射端口服务失败 (${client.id}):`, err);
                 }
             })();
             const now = Date.now();
             //更新上下文信息
-            this.context.variable = {token: client.token, id: client.id,lastRequestTime: now};
+            this.context.variable = {token: client.token, id: client.id, lastRequestTime: now};
             this.context.available = true;
             //添加状态
             StateSyncManager.getState().server.connected.set(client.id, {
