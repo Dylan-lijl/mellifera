@@ -25,7 +25,7 @@ import type {
 import {
   contentContainer,
   networkType,
-  networkTypeOptions,
+  networkTypeOptions, packageProtocolOptions,
   runState,
   runStateOptions,
   type RunStateType, transportProtocolOptions
@@ -502,13 +502,13 @@ function infoMappingSuccess(item: ListMappingResponse | null) {
 }
 
 function clientRowClassName(row: ListClientResponse) {
-  return store.syncData.server.connected.get(row.id)?.state === runState.running.value
+  return store.syncData.server.authorized.get(row.id)?.state === runState.running.value
       ? 'running-row'
       : ''
 }
 
 function mappingRowClassName(row: ListMappingResponse) {
-  return store.syncData.server.connected.get(row.clientId)?.connected?.get(row.id)?.state === runState.running.value
+  return store.syncData.server.authorized.get(row.clientId)?.connected?.get(row.id)?.state === runState.running.value
       ? 'running-row'
       : ''
 }
@@ -569,7 +569,7 @@ onMounted(async () => {
           <n-statistic label="服务状态">
             <template #default>
               <n-tag v-for="item in runStateOptions.filter(o=>o.value===store.syncData.server.state)"
-                     :type="item.type">
+                     :color="item.color">
                 {{ item.label }}
               </n-tag>
             </template>
@@ -577,15 +577,19 @@ onMounted(async () => {
         </n-card>
       </n-grid-item>
 
-      <n-grid-item v-if="store.syncData.server.port">
+      <n-grid-item v-if="store.syncData.server.addresses.length">
         <n-card size="small">
-          <n-statistic label="监听端口" :value="store.syncData.server.port"/>
+          <n-statistic label="监听地址"
+                       :value="store.syncData.server.addresses.map(line=>line.host
+                       +(packageProtocolOptions.find(line2=>line2.value === line.type)?.label??'未知')
+                       +':'+line.port).join('/')"/>
         </n-card>
       </n-grid-item>
 
       <n-grid-item>
         <n-card size="small">
-          <n-statistic label="在线连接" :value="store.syncData.server.connected.size"/>
+          <n-statistic label="在线连接(认证/未认证)"
+                       :value="store.syncData.server.authorized.size+'/'+store.syncData.server.unauthorized.size"/>
         </n-card>
       </n-grid-item>
 
@@ -717,7 +721,7 @@ onMounted(async () => {
           <template v-if="column.key==='enabled'">
             <n-switch :value="row.enabled" @update:value="(value)=>handleClientChangeEnable(row,value)"
                       :loading="store.apiState.service.client.enable.requesting.has(row.id)"
-                      :disabled="store.syncData.server.connected.get(row.id)?.state===runState.running.value">
+                      :disabled="store.syncData.server.authorized.get(row.id)?.state===runState.running.value">
               <template #checked>
                 开
               </template>
@@ -734,7 +738,7 @@ onMounted(async () => {
           </template>
           <template v-else-if="column.key==='actions'">
             <template
-                v-if="(store.syncData.server.connected.get(row.id)?.state??runState.idle.value)===runState.idle.value">
+                v-if="(store.syncData.server.authorized.get(row.id)?.state??runState.idle.value)===runState.idle.value">
               <n-button type="info" quaternary @click="()=>handleClientEdit(row)">编辑</n-button>
               <n-popconfirm
                   @positive-click="()=>handleClientDelete(row)"
@@ -746,7 +750,7 @@ onMounted(async () => {
               </n-popconfirm>
             </template>
             <template
-                v-else-if="(store.syncData.server.connected.get(row.id)?.state??runState.running.value)===runState.running.value">
+                v-else-if="(store.syncData.server.authorized.get(row.id)?.state??runState.running.value)===runState.running.value">
               <n-popconfirm @positive-click="()=>disconnectClient(row)">
                 <template #trigger>
                   <n-button type="error" quaternary
@@ -804,7 +808,7 @@ onMounted(async () => {
           <template v-if="column.key==='enabled'">
             <n-switch :value="row.enabled" @update:value="(value)=>handleMappingChangeEnable(row,value)"
                       :loading="store.apiState.service.mapping.enable.requesting.has(row.id)"
-                      :disabled="store.syncData.server.connected.get(row.clientId)?.connected?.get(row.id)?.state===runState.running.value">
+                      :disabled="store.syncData.server.authorized.get(row.clientId)?.connected?.get(row.id)?.state===runState.running.value">
               <template #checked>
                 开
               </template>
@@ -819,8 +823,9 @@ onMounted(async () => {
           <template v-else-if="column.key==='listenPort'">
             <span
                 style="color: green;font-weight: bolder"
-                v-if="row.listenPort===0&&store.syncData.server.connected.get(row.clientId)?.connected?.get(row.id)?.state=== runState.running.value">
-              {{ store.syncData.server.connected.get(row.clientId)?.connected?.get(row.id)?.runningPort }}
+                v-if="row.listenPort===0&&store.syncData.server.authorized.get(row.clientId)?.connected?.get(row.id)?.state=== runState.running.value">
+<!--              todo-->
+              {{ store.syncData.server.authorized.get(row.clientId)?.connected?.get(row.id) }}
             </span>
             <span v-else>{{ row.listenPort }}</span>
           </template>
@@ -832,10 +837,10 @@ onMounted(async () => {
           </template>
           <template v-else-if="column.key==='actions'">
             <template
-                v-if="(store.syncData.server.connected.get(row.clientId)?.connected?.get(row.id)?.state??runState.idle.value)===runState.idle.value">
+                v-if="(store.syncData.server.authorized.get(row.clientId)?.connected?.get(row.id)?.state??runState.idle.value)===runState.idle.value">
               <n-button type="info" quaternary @click="()=>handleMappingEdit(row)">编辑</n-button>
               <n-button type="warning" quaternary @click="()=>handleMappingStart(row)"
-                        v-if="(store.syncData.server.connected.get(row.clientId)?.state??runState.idle.value)===runState.running.value">
+                        v-if="(store.syncData.server.authorized.get(row.clientId)?.state??runState.idle.value)===runState.running.value">
                 启动
               </n-button>
               <n-popconfirm
@@ -848,7 +853,7 @@ onMounted(async () => {
               </n-popconfirm>
             </template>
             <template
-                v-else-if="(store.syncData.server.connected.get(row.clientId)?.connected?.get(row.id)?.state??runState.running.value)===runState.running.value">
+                v-else-if="(store.syncData.server.authorized.get(row.clientId)?.connected?.get(row.id)?.state??runState.running.value)===runState.running.value">
               <n-popconfirm
                   @positive-click="()=>handleMappingStop(row)"
               >

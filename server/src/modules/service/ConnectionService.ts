@@ -35,6 +35,8 @@ import {TcpAndUdpBootstrap} from "@/network/client/TcpAndUdpBootstrap";
 import other from "@/network/Other";
 import {checkEmptyById, checkException} from "@mellifera/common";
 import {controller} from "@/modules/service/controllers";
+import eventManager, {NetworkEvent} from "@/utils/EventManager";
+import {logger} from "@/utils";
 
 export class ConnectionService {
 
@@ -169,14 +171,6 @@ export class ConnectionService {
             throw new ResultApiException(SELECTION_DISABELD)
         }
         const context = other.connected.get(id);
-        const details = StateSyncManager.getState().connection.details
-        const runData = mapGetOrCreate(details, id, id => ({
-            id,
-            state: runState.idle.value,
-            error: {message: null},
-            connected: new Map(),
-            channels: new Map()
-        }))
         // 已经建立 RPC 客户端，直接复用
         if (context?.bootstrap?.state?.cmdState) {
             return
@@ -190,15 +184,15 @@ export class ConnectionService {
             await task;
             return
         }
-        runData.state = runState.starting.value
-        runData.error.message = null
-        let bootstrap = new TcpAndUdpBootstrap({
-            //需要域名解析
-            host: connection.host,
-            port: connection.port,
-        });
-        mapGetOrCreate(other.connected, id, () => ({bootstrap: bootstrap, token: connection.token, id}))
+        let bootstrap: TcpAndUdpBootstrap = null as unknown as TcpAndUdpBootstrap;
+        await eventManager.emit(NetworkEvent.client.connect.running, {id});
         try {
+            bootstrap = new TcpAndUdpBootstrap({
+                //需要域名解析
+                host: connection.host,
+                port: connection.port,
+            });
+            mapGetOrCreate(other.connected, id, () => ({bootstrap: bootstrap, token: connection.token, id}))
             await bootstrap.connectCmd()
             if (!bootstrap.cmdStream?.context) {
                 throw new ResultApiException(SYSTEM_ERROR)
@@ -209,10 +203,10 @@ export class ConnectionService {
             //绑定
             bootstrap.cmdStream.context.variable = {token: connection.token, id, lastRequestTime: Date.now()}
             bootstrap.cmdStream.context.available = true;
-            runData.state = runState.running.value
+            await eventManager.emit(NetworkEvent.client.connect.success, bootstrap.cmdStream.context);
         } catch (error: any) {
-            await bootstrap.close()
-            runData.error.message = error instanceof ResultApiException ? error.code.message : error.message ?? error + '';
+            await bootstrap?.close()
+            await eventManager.emit(NetworkEvent.client.connect.error, error);
             throw error
         }
     }
@@ -227,6 +221,8 @@ export class ConnectionService {
                     context.bootstrap.cmdStream.context
                 )?.common?.disconnect({});
             }
+        }catch (e){
+            logger.warn(e);
         } finally {
             // 本地统一清理
             await other.disconnectConnection(id);
@@ -251,8 +247,8 @@ export class ConnectionService {
          * @param request channelId
          */
         async close(request: ChannelCloseRequest) {
-            const {id,channelId} = ChannelCloseDefinition.parse(request)
-            await other.disconnectDataFromSelf(id,channelId)
+            const {id, channelId} = ChannelCloseDefinition.parse(request)
+            await other.disconnectDataFromSelf(id, channelId)
         }
     }
 
@@ -436,11 +432,10 @@ export class ConnectionService {
             const entity = await ConnectionMappingEntity.findByPk(id);
             checkEmptyById(entity);
             const item = StateSyncManager.getState().connection.details.get(entity.connectionId);
-            //已经启动了
+            //已经停止了
             if ((item?.connected?.get(id)?.state ?? runState.idle.value) === runState.idle.value) {
                 return
             }
-            //启动
             const c = other.connected.get(entity.connectionId);
             checkEmptyById(!c?.bootstrap.cmdStream?.context?.available, SYSTEM_ERROR)
             await controller.server.command(c!.bootstrap!.cmdStream!.context).mapping.stop({id: entity.remoteId});

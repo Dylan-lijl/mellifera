@@ -20,6 +20,7 @@ import {registerControllers, RpcDispatcher} from "@/network/RpcDispatcher";
 import {Buffer} from "node:buffer";
 import {packageProtocol, type PackageProtocolType} from "@mellifera/common/constant";
 import {controller} from "@/modules/service/controllers";
+import {IdGenerator} from "@mellifera/common/util";
 
 
 // ============================================================
@@ -157,6 +158,7 @@ type DatagramChannel = CommonChannel & {
     socket: DatagramSocket,
 }
 type DataChannel = StreamChannel | DatagramChannel;
+const contextIdGenerator = new IdGenerator();
 
 export class TcpAndUdpBootstrap {
     cmdStream?: CmdSocket;
@@ -192,7 +194,10 @@ export class TcpAndUdpBootstrap {
         this.host = this.options.host;
         this.port = this.options.port;
         try {
-            let {channelId, ...channel} = await this.connectTcp(controller.client.commandControllers(), 0, this.host, this.port);
+            let {
+                channelId,
+                ...channel
+            } = await this.connectTcp(controller.client.commandControllers(), 0, this.host, this.port);
             this.cmdStream = channel;
         } catch (error) {
             await this.close();
@@ -233,7 +238,7 @@ export class TcpAndUdpBootstrap {
         try {
             const isStream = type === packageProtocol.stream.value;
             const channel = isStream
-                ? await this.connectTcp(controller.client.dataControllers(),channelId, this.host, this.port)
+                ? await this.connectTcp(controller.client.dataControllers(), channelId, this.host, this.port)
                 : await this.createUdp(channelId, this.host, this.port);
 
             // 避免创建期间命令连接已经断开
@@ -281,7 +286,7 @@ export class TcpAndUdpBootstrap {
     // TCP Connect
     // ========================================================
 
-    private async connectTcp(controllers:Constructor[],channelId: number, host: string, port: number) {
+    private async connectTcp(controllers: Constructor[], channelId: number, host: string, port: number) {
         const socket = net.createConnection({
             host,
             port,
@@ -305,6 +310,7 @@ export class TcpAndUdpBootstrap {
             socket.once('error', onError);
         });
         const context: RpcServiceContext = {
+            contextId: contextIdGenerator.next(),
             getEndpoint: () => ({
                 type: packageProtocol.stream.value,
                 endpoint: socket,
@@ -422,6 +428,7 @@ export class TcpAndUdpBootstrap {
             });
         });
         const context: RpcServiceContext = {
+            contextId: contextIdGenerator.next(),
             getEndpoint: () => ({
                 type: packageProtocol.datagram.value,
                 endpoint: socket,

@@ -91,6 +91,25 @@ export const packageProtocol = {
 } as const
 export const packageProtocolOptions = Object.values(packageProtocol);
 export type PackageProtocolType = typeof packageProtocolOptions[number]["value"];
+export const unauthorized = {
+    new: {
+        label: '新连接',
+        value: 1,
+        enabled: true,
+        description:'接收到的新连接,未认证',
+        color: {color: '#18a0581a', textColor: "#18a058", borderColor: '#a8dbc1'}
+    },
+    expire: {
+        label: '失效',
+        value: 2,
+        enabled: true,
+        description: "认证信息已过期或更改",
+        color: {color: '#2080f01a', textColor: "#2080f0", borderColor: '#acd0f9'}
+    },
+} as const
+export const unauthorizedOptions = Object.values(unauthorized);
+export type UnauthorizedType = typeof unauthorizedOptions[number]["value"];
+
 //==================================================================
 export const updateLogs = [{
     createTime: new Date(1791710263046),

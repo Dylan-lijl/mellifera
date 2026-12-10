@@ -21,6 +21,7 @@ import {SYSTEM_ERROR} from '@mellifera/common/ResultCode';
 import type {NetworkServerContext} from '@/types/network';
 import {logger} from "@/utils";
 import {controller} from "@/modules/service/controllers";
+import eventManager, {NetworkEvent} from "@/utils/EventManager";
 
 
 export interface PendingDataConnect {
@@ -630,7 +631,8 @@ class MapPortServiceManager {
                         mappingId,
                         clientId,
                         channelId,
-                        close: () => {},
+                        close: () => {
+                        },
                         write: data => new Promise<void>((resolve, reject) => {
                             socket.send(data, rinfo.port, rinfo.address, error => {
                                 if (error) {
@@ -1141,11 +1143,19 @@ class MapPortServiceManager {
         if (!line.tcp && !line.udp) {
             this.map.delete(port);
         }
-        // 先关闭这个映射的所有活动 Session
-        await this.closeSessionsByMappingId(runtime.id);
-        // 再关闭监听服务
-        await this.closeRuntime(runtime.server);
-
+        const result = {
+            id: runtime.id,
+            info: undefined as unknown
+        }
+        try {
+            // 先关闭这个映射的所有活动 Session
+            await this.closeSessionsByMappingId(runtime.id);
+            // 再关闭监听服务
+            await this.closeRuntime(runtime.server);
+        } catch (e) {
+            result.info = e;
+        }
+        await eventManager.emit(NetworkEvent.server.mapping.close, result);
         return true;
     }
 

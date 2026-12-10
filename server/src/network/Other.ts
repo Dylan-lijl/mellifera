@@ -1,6 +1,5 @@
 import StateSyncManager from "@/StateSyncManager";
 import {runState, type RunStateType} from "@mellifera/common/constant";
-import {ResultApiException} from "@mellifera/common/CustomException";
 import {TcpAndUdpBootstrap} from "@/network/client/TcpAndUdpBootstrap";
 import type {NetworkServerContext} from "@/types/network";
 import type {ServerMappingRunData} from "@mellifera/common/stateSync";
@@ -10,6 +9,7 @@ import GlobalNetworkManager from "@/network/GlobalNetworkManager";
 import {checkEmptyById, checkException} from "@mellifera/common";
 import {IS_DISABLED} from "@mellifera/common/ResultCode";
 import {controller} from "@/modules/service/controllers";
+import eventManager, {NetworkEvent} from "@/utils/EventManager";
 
 export class Other {
     connected = new Map<number, { bootstrap: TcpAndUdpBootstrap, token: string, id: number }>()
@@ -19,21 +19,14 @@ export class Other {
         if (!runData) {
             return;
         }
-        runData.state = runState.stopping.value;
-        runData.error.message = null;
-        runData.channels.clear();
+        await eventManager.emit(NetworkEvent.client.disconnect.running, {id})
         const context = this.connected.get(id);
         this.connected.delete(id);
         try {
             await context?.bootstrap.close()
+            await eventManager.emit(NetworkEvent.client.disconnect.success, {id})
         } catch (e: any) {
-            runData.error.message =
-                e instanceof ResultApiException
-                    ? e.code.message
-                    : e.message ?? String(e);
-        } finally {
-            runData.connected.clear();
-            runData.state = runState.idle.value;
+            await eventManager.emit(NetworkEvent.client.disconnect.error, {info: e, id})
         }
     }
 
@@ -63,7 +56,7 @@ export class Other {
         context?: NetworkServerContext,
     ) {
         const runtimeData = StateSyncManager.getState()
-            .server.connected
+            .server.authorized
             .get(clientId);
         if (!runtimeData) {
             return;
@@ -78,11 +71,13 @@ export class Other {
             const runningPort = item.port ?? -1;
 
             map.set(item.id, {
+                contextId: context?.contextId ?? -1,
                 id: item.id,
                 clientId,
                 runningPort,
                 state: item.state,
-                startTime: Date.now(),
+                createTime: Date.now(),
+                refreshTime:null
             });
 
             mappingRuntimeData.push({
@@ -101,7 +96,7 @@ export class Other {
     async startMappingServer(entity: MappingEntity | null) {
         checkEmptyById(entity);
         checkException(!entity.enabled, IS_DISABLED)
-        const connected = StateSyncManager.getState().server.connected.get(entity.clientId)?.connected;
+        const connected = StateSyncManager.getState().server.authorized.get(entity.clientId)?.connected;
         //如果不是空闲状态,说明已经被其他线程处理完或正在处理
         if (connected?.get(entity.id)?.state ?? runState.idle.value !== runState.idle.value) {
             return
@@ -121,7 +116,7 @@ export class Other {
 
     async stopMappingServer(entity: MappingEntity | null) {
         checkEmptyById(entity);
-        const connected = StateSyncManager.getState().server.connected.get(entity.clientId)?.connected;
+        const connected = StateSyncManager.getState().server.authorized.get(entity.clientId)?.connected;
         //如果不是运行状态,说明已经被其他线程处理完或正在处理
         if ((connected?.get(entity.id)?.state ?? runState.idle.value) !== runState.running.value) {
             return

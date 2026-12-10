@@ -36,10 +36,12 @@ export function createSyncState(): StateData {
             state: runState.idle.value,
             addresses: [],
             error: null,
-            connected: new Map(),
+            unauthorized:new Map(),
+            authorized: new Map(),
         },
         connection: {
-            details: new Map(),
+            authorized: new Map(),
+            unauthorized: new Map(),
         }
     }
 }

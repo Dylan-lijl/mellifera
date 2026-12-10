@@ -23,6 +23,8 @@ import {registerControllers, RpcDispatcher} from "../RpcDispatcher"
 import {getLocalAddress, logger} from "@/utils";
 import {packageProtocol} from "@mellifera/common/constant";
 import {controller} from "@/modules/service/controllers";
+import eventManager, {NetworkEvent} from "@/utils/EventManager";
+import {IdGenerator} from "@mellifera/common/util";
 
 
 // ============================================================
@@ -136,6 +138,8 @@ function writeUdp(
     })
 }
 
+const contextIdGenerator = new IdGenerator()
+
 export class TcpAndUdpServerBootstrap {
 
     private tcpServer?: Server
@@ -246,6 +250,7 @@ export class TcpAndUdpServerBootstrap {
     private handleTcpConnection(socket: Socket): void {
         this.clients.add(socket)
         const context: NetworkServerContext = {
+            contextId: contextIdGenerator.next(),
             getEndpoint() {
                 return {
                     type: packageProtocol.stream.value,
@@ -276,26 +281,31 @@ export class TcpAndUdpServerBootstrap {
             type: packageProtocol.stream.value
         }
         registerControllers(controller.server.commandControllers(), context);
+        void eventManager.emit(NetworkEvent.server.lifecycle.connection, context)
         const decoder = new TcpFrameDecoder()
         // 保证同一个 TCP 连接内的 RPC 顺序。
         let queue = Promise.resolve()
         socket.on('data', chunk => {
             queue = queue.then(async () => {
                 let frames: ProtocolFrame[]
+                chunk = Buffer.isBuffer(chunk)
+                    ? chunk
+                    : Buffer.from(chunk);
                 // Frame 解码
                 try {
-                    frames = decoder.push(
-                        Buffer.isBuffer(chunk)
-                            ? chunk
-                            : Buffer.from(chunk)
-                    )
+                    frames = decoder.push(chunk)
+                    void eventManager.emit(NetworkEvent.server.lifecycle.success.decode, {context, frame: frames})
                 } catch (error) {
+                    void eventManager.emit(NetworkEvent.server.lifecycle.error.decode, {
+                        context,
+                        payload: chunk,
+                        info: error
+                    })
                     console.error(
                         'TCP Frame 解码失败:',
                         error
                     )
                     decoder.reset()
-
                     socket.destroy()
                     return
                 }
@@ -310,6 +320,11 @@ export class TcpAndUdpServerBootstrap {
                             `RPC 执行失败: ${frame.path}`,
                             error
                         )
+                        eventManager.emit(NetworkEvent.server.lifecycle.error.dispatch, {
+                            frame,
+                            context,
+                            info: error
+                        })
                     })
                 }
             }).catch(error => {
@@ -327,6 +342,7 @@ export class TcpAndUdpServerBootstrap {
         // ----------------------------------------------------
         socket.once('close', () => {
             context.available = false
+            void eventManager.emit(NetworkEvent.server.lifecycle.disconnect, context)
             decoder.reset()
             this.clients.delete(socket)
         })
@@ -353,9 +369,10 @@ export class TcpAndUdpServerBootstrap {
         socket.on('message', (message, remoteInfo) => {
             const {address, port} = remoteInfo;
             const key = address + ":" + port;
-            let context = this.addressMap.get(key);
+            let context = this.addressMap.get(key) as NetworkServerContext;
             if (!context) {
                 context = this.addressMap.set(key, {
+                    contextId: contextIdGenerator.next(),
                     getEndpoint: () => ({
                         type: packageProtocol.datagram.value,
                         endpoint: socket
@@ -382,11 +399,12 @@ export class TcpAndUdpServerBootstrap {
                     }, {timeout: 15 * 1000}),
                     available: false,
                     type: packageProtocol.datagram.value
-                }).get(key)!;
+                }).get(key) as NetworkServerContext;
                 registerControllers(controller.server.dataControllers(), context);
+                void eventManager.emit(NetworkEvent.server.lifecycle.connection, context)
             }
             void this.handleUdpMessage(
-                context.dispatcher,
+                context,
                 message,
                 remoteInfo,
                 socket
@@ -412,34 +430,43 @@ export class TcpAndUdpServerBootstrap {
      * 处理单个 UDP 数据包。
      */
     private async handleUdpMessage(
-        dispatcher: RpcDispatcher,
+        context: NetworkServerContext,
         message: Buffer,
         remoteInfo: RemoteInfo,
         socket: DatagramSocket
     ): Promise<void> {
 
         let frame: ProtocolFrame | null
-
         try {
-
             frame = decodeUdpFrame(message)
-
+            void eventManager.emit(NetworkEvent.server.lifecycle.success.decode, {
+                frame,
+                context
+            });
         } catch (error) {
-
+            void eventManager.emit(NetworkEvent.server.lifecycle.error.decode, {
+                info: error,
+                payload: message,
+                context
+            });
             console.error(
                 'UDP Frame 解码失败:',
                 error
             )
-
             return
         }
 
         if (!frame) return
 
-        dispatcher.dispatch(
+        context.dispatcher.dispatch(
             frame,
             data => writeUdp(socket, encodeFrame(data), remoteInfo)
-        ).catch(error => logger.error(error));
+        ).catch(error => {
+            void eventManager.emit(NetworkEvent.server.lifecycle.error.dispatch, {
+                info: error, context, frame
+            });
+            logger.error(error)
+        });
     }
 
 
@@ -526,6 +553,7 @@ export class TcpAndUdpServerBootstrap {
         this.tcpServer = undefined
         this.udpSocket = undefined
         this.listening = false
+        void eventManager.emit(NetworkEvent.server.close)
     }
 
 

@@ -1,5 +1,4 @@
 import type {DatagramEndpoint, NetEndpoint, NetworkServerContext} from "@/types/network";
-import StateSyncManager from "@/StateSyncManager";
 import {logger} from "@/utils";
 import MapPortServiceManager from "@/network/MapPortServiceManager";
 import {packageProtocol} from "@mellifera/common/constant";
@@ -10,19 +9,15 @@ export class GlobalNetworkManager {
     dataMap = new Map<number, NetworkServerContext[]>()
 
     async disconnectCommand(command: NetworkServerContext) {
-        const connected = StateSyncManager.getState().server.connected;
         const clientId = command.variable?.id;
         if (clientId === undefined) {
             command.available = false;
             this.shutdown(command.getEndpoint());
             return;
         }
-        // 1. 清理客户端在线状态
-        connected.delete(clientId);
         // 2. 删除数据连接映射
         const dataList = this.dataMap.get(clientId);
         this.dataMap.delete(clientId);
-
         // 3. 关闭关联的数据连接
         if (dataList) {
             for (const data of dataList) {
@@ -96,8 +91,6 @@ export class GlobalNetworkManager {
         if (data.variable?.scheduledTaskId) {
             clearInterval(data.variable?.scheduledTaskId);
         }
-        //移除
-        StateSyncManager.getState().server.connected.get(clientId);
     }
 
     // 统一关闭网络 Endpoint

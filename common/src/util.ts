@@ -46,3 +46,15 @@ export function mapGetOrCreate<K, V>(
     }
     return map.get(key) as V;
 }
+
+export class IdGenerator {
+    private currentId;
+
+    constructor(start = 0) {
+        this.currentId = start;
+    }
+
+    next(): number {
+        return ++this.currentId;
+    }
+}

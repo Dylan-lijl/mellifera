@@ -1,4 +1,4 @@
-import {PackageProtocolType, RunStateType} from "./constant";
+import {PackageProtocolType, RunStateType, UnauthorizedType} from "./constant";
 
 export interface StateData {
     system: {
@@ -9,25 +9,87 @@ export interface StateData {
         maximize: boolean
     },
     server: {
-        state: RunStateType,
-        addresses: { host: string, port: number ,type:PackageProtocolType}[],
-        error: string | null,
-        connected: Map<number, ConnectionRunData<ServerMappingRunData>>,
-    },
+        state: RunStateType;
+        addresses: (AddressInfo & {
+            type: PackageProtocolType;
+        })[];
+        error: string | null;
+        //contextId:连接
+        unauthorized: Map<number, ServerUnauthorizedConnectionRunData>;
+        //clientId:信息
+        authorized: Map<number, ServerConnectionRunData>;
+    };
     connection: {
-        details: Map<number, ConnectionRunData<ClientMappingRunData>>
-    }
+        //connectionId:信息
+        details: Map<number, ClientConnectionRunData>;
+    };
 }
 
+/**
+ * 地址信息
+ */
+export interface AddressInfo {
+    host: string;
+    port: number;
+}
+
+/**
+ * mapping运行数据
+ */
 export interface MappingRunData {
     id: number,
-    runningPort: number,
+    contextId: number,
     state: RunStateType,
-    startTime: number | null,
+    runningPort: number,
+    refreshTime: number | null,
+    createTime: number,
+}
+
+/**
+ * 未认证连接信息
+ */
+export interface UnauthorizedConnectionRunData {
+    contextId: number,
+    state: UnauthorizedType,
+    createTime: number,
+}
+
+/**
+ * 数据连接信息
+ */
+export interface ChannelRunData {
+    contextId: number,
+    id: number
+    type: PackageProtocolType
+    state: RunStateType
+    //最后请求时间
+    lastRequestTime: number | null
+    //创建连接时间
+    createTime: number
 }
 
 export interface ServerMappingRunData extends MappingRunData {
     clientId: number,
+}
+
+export interface ServerChannelRunData extends ChannelRunData {
+    //socket远程地址
+    remoteAddress: AddressInfo
+}
+
+export interface ServerConnectionRunData extends ConnectionRunData {
+    channels: Map<number, ServerChannelRunData>
+    connected: Map<number, ServerMappingRunData>,
+}
+
+export interface ServerUnauthorizedConnectionRunData extends UnauthorizedConnectionRunData {
+    //socket远程地址
+    remoteAddress: AddressInfo,
+}
+
+export interface ClientUnauthorizedConnectionRunData extends UnauthorizedConnectionRunData {
+    //socket本地地址
+    localAddress: AddressInfo,
 }
 
 export interface ClientMappingRunData extends MappingRunData {
@@ -35,25 +97,27 @@ export interface ClientMappingRunData extends MappingRunData {
     remoteId: number,
 }
 
-export interface ChannelRunData {
-    id: number
-    runningPort: number,
-    type: PackageProtocolType
-    state: RunStateType
-    lastRequestTime: number | null
+export interface ClientChannelRunData extends ChannelRunData {
+    //socket本地地址
+    localAddress: AddressInfo
+}
+
+export interface ClientConnectionRunData extends ConnectionRunData {
+    channels: Map<number, ClientChannelRunData>
+    connected: Map<number, ClientMappingRunData>,
 }
 
 /**
  * 连接信息
  */
-export interface ConnectionRunData<T extends MappingRunData> {
+export interface ConnectionRunData {
+    contextId: number,
     state: RunStateType,
     id: number,
     error: {
         message: string | null | undefined
     },
-    channels: Map<number, ChannelRunData>
-    connected: Map<number, T>,
+
 }
 
 export interface StateSnapshot<T> {

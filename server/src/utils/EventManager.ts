@@ -1,11 +1,24 @@
-import type {packageProtocol, PackageProtocolType, RunStateType} from "@mellifera/common/constant";
+import type {ConnectionTypeType, packageProtocol, RunStateType} from "@mellifera/common/constant";
 import dgram from "node:dgram";
 import net from "node:net";
+import type {ProtocolFrame} from "@/utils/network";
+import type {NetworkClientContext, NetworkServerContext} from "@/types/network";
+import type {ByIdRequest} from "@mellifera/common/entity";
 
 function defineEvent<T>() {
     return Symbol() as symbol & { readonly __payload?: T };
 }
 
+export type SocketInfo = {
+        type: typeof packageProtocol.stream.value;
+        socket: net.Socket;
+    }
+    | {
+    type: typeof packageProtocol.datagram.value;
+    socket: dgram.Socket;
+    host: string;
+    port: number;
+};
 export const NetworkEvent = {
     server: {
         //启动服务
@@ -21,25 +34,50 @@ export const NetworkEvent = {
             success: defineEvent<void>(),
             error: defineEvent<{ info: any, oldState: RunStateType }>(),
         },
+        //关闭
+        close: defineEvent<void>(),
         lifecycle: {
             //有新的连接进来
-            connection: defineEvent<{
-                    type: typeof packageProtocol.stream.value;
-                    socket: net.Socket;
-                }
-                | {
-                type: typeof packageProtocol.datagram.value;
-                socket: dgram.Socket;
-                host: string;
-                port: number;
-            }
-            >(),
+            connection: defineEvent<NetworkServerContext>(),
             //连接断开
-            disconnect: defineEvent<PackageProtocolType>(),
-            close: defineEvent<void>(),
-            error: defineEvent<{ info: any }>(),
+            disconnect: defineEvent<NetworkServerContext>(),
+            success: {
+                //解码成功
+                decode: defineEvent<{ frame: ProtocolFrame | ProtocolFrame[] | null, context: NetworkServerContext }>(),
+            },
+            error: {
+                //解码失败
+                decode: defineEvent<{ info: any, payload: Buffer, context: NetworkServerContext }>(),
+                //分发失败
+                dispatch: defineEvent<{ info: any, context: NetworkServerContext, frame: ProtocolFrame }>(),
+                //socket的错误
+                socketError: defineEvent<{ info: any, context: NetworkServerContext }>(),
+            },
+            //认证成功
+            resolve: defineEvent<{ context: NetworkServerContext, type: ConnectionTypeType }>(),
+            //认证失败
+            reject: defineEvent<{ context: NetworkServerContext, info: any, type: ConnectionTypeType }>(),
+        },
+        mapping: {
+            listen: {
+                success: defineEvent<{ id: number, port: number }>(),
+                error: defineEvent<{ id: number, info: any }>(),
+            },
+            close: defineEvent<{ id: number, error?: any }>(),
         }
     },
+    client: {
+        connect: {
+            running: defineEvent<ByIdRequest>(),
+            success: defineEvent<NetworkClientContext>(),
+            error: defineEvent<{ info: any } & ByIdRequest>(),
+        },
+        disconnect: {
+            running: defineEvent<ByIdRequest>(),
+            success: defineEvent<ByIdRequest>(),
+            error: defineEvent<{ info: any } & ByIdRequest>(),
+        }
+    }
 } as const;
 type EventPayload<T> =
     T extends symbol & { readonly __payload?: infer P }

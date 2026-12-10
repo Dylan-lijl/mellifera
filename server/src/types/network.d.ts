@@ -28,13 +28,14 @@ export interface ContextVariable {
 }
 
 export interface NetworkContext {
+    contextId: number,
     getRemoteAddress: () => ({ host: string, port: number }),
     getLocalAddress: () => ({ host: string, port: number }),
     available: boolean,
     dispatcher: RpcDispatcher,
     rpcMap: Map<string, RpcProxy<unknown>>,
     variable?: ContextVariable,
-    type:PackageProtocolType
+    type: PackageProtocolType
 }
 
 export interface NetworkServerContext extends NetworkContext {
