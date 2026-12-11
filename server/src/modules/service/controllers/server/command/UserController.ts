@@ -2,9 +2,8 @@ import manager from "@/network/GlobalNetworkManager";
 import type {ContextAware, NetworkServerContext} from "@/types/network";
 import {MappingEntity} from "@/db/MappingEntity";
 import {ClientEntity} from "@/db/ClientEntity";
-import mapPortServiceManager from "@/network/MapPortServiceManager";
 import {logger} from "@/utils";
-import {connectionType, type ConnectionTypeType, runState, transportProtocolOptions} from "@mellifera/common/constant";
+import {connectionType, type ConnectionTypeType,} from "@mellifera/common/constant";
 import {defineController, RpcMethod} from "@/utils/network";
 import {registerControllers} from "@/network/RpcDispatcher";
 import controllers, {UserController as DataUserController} from '../data'
@@ -47,8 +46,6 @@ export const UserController = defineController("user",
                 manager.commandMap.set(client.id, this.context);
                 // 异步开启监听（不阻塞当前主流程，但完整捕获异常）
                 void (async () => {
-                    const findTransportLabel = (value?: number) =>
-                        transportProtocolOptions.find((i) => i.value === value)?.label ?? "未知";
                     try {
                         const items = await MappingEntity.findAll({
                             where: {
@@ -56,39 +53,11 @@ export const UserController = defineController("user",
                                 enabled: true,
                             },
                         });
-
                         if (items.length === 0) {
                             logger.info(`客户端 ${client.id} 无启用的端口映射，跳过监听`);
                             return;
                         }
-                        //先同步状态
-                        await other.updateMappingRuntimeData(client.id, items.map(item => ({
-                            id: item.id,
-                            port: -1,
-                            state: runState.starting.value
-                        })), this.context)
-                        await mapPortServiceManager.addListeners(
-                            items.map((o) => ({
-                                clientId: client.id,
-                                id: o.id,
-                                port: o.listenPort,
-                                skipPorts: o.disabledPorts,
-                                type: o.protocol,
-                            }))
-                        );
-                        let result = mapPortServiceManager.findByClientId(client.id);
-                        logger.info(`监听映射端口服务完成:${JSON.stringify(result?.map(item => ({
-                            id: item.id,
-                            clientId: client.id,
-                            port: item.port,
-                            protocol: findTransportLabel(items.find(o => o.id === item.id)?.protocol)
-                        })))}`);
-                        //todo open事件
-                        await other.updateMappingRuntimeData(client.id, result.map(item => ({
-                            id: item.id,
-                            port: item.port,
-                            state: runState.running.value
-                        })), this.context)
+                        await other.startMappingServer(items)
                     } catch (err) {
                         logger.error(`开启监听映射端口服务失败 (${client.id}):`, err);
                     }

@@ -28,7 +28,7 @@ import {
   networkTypeOptions, packageProtocolOptions,
   runState,
   runStateOptions,
-  type RunStateType, transportProtocolOptions
+  type RunStateType, transportProtocolOptions, unauthorizedOptions
 } from "@mellifera/common/constant";
 import {useStore} from "@/store";
 import type {NetworkIpInfo} from "@mellifera/common/types";
@@ -49,7 +49,8 @@ const config = ref<ServerConfig>({
   port: 5175
 })
 const hostOptions = ref<NetworkIpInfo[]>([]);
-
+const showChannel = ref(false)
+const showConfig = ref(true)
 watch(() => config.value.mode, () => {
   if (config.value.mode === networkType.selected.value) {
     updateHosts();
@@ -563,31 +564,52 @@ onMounted(async () => {
     </div>
 
     <!-- 状态概览 -->
-    <n-grid :cols="4" :x-gap="12" :y-gap="12" responsive="screen">
+    <n-grid :cols="2" :x-gap="12" :y-gap="12" responsive="screen">
       <n-grid-item>
-        <n-card size="small">
+        <n-card size="small" :content-style="{background:showConfig?'#03a9f426':'#fff',cursor:'pointer'}"
+                @click="showConfig = !showConfig">
           <n-statistic label="服务状态">
             <template #default>
-              <n-tag v-for="item in runStateOptions.filter(o=>o.value===store.syncData.server.state)"
-                     :color="item.color">
-                {{ item.label }}
-              </n-tag>
+              <template v-if="store.syncData.server.state===runState.running.value">
+                <div
+                    v-for="line in store.syncData.server.addresses.reduce((groups, item) => {
+                      const key = `${item.host}:${item.port}`;
+                      (groups[key] ??= []).push(item);
+                      return groups;
+                    }, {} as Record<string, typeof store.syncData.server.addresses>)"
+                    :key="`${line[0].host}:${line[0].port}`"
+                    style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px"
+                >
+                    <span style="font-size: 20px;">
+                      {{
+                        line[0].host.includes(':')
+                            ? `[${line[0].host}]:${line[0].port}`
+                            : `${line[0].host}:${line[0].port}`
+                      }}
+                    </span>
+                  <n-tag
+                      v-for="(detail, index) in line"
+                      :key="index"
+                      size="small"
+                      :type="(['warning', 'success', 'primary', 'info'] as const)[index % 4]"
+                  >
+                    {{ packageProtocolOptions.find(item => item.value === detail.type)?.label ?? '未知' }}
+                  </n-tag>
+                </div>
+              </template>
+              <template v-else>
+                <n-tag v-for="item in runStateOptions.filter(o=>o.value===store.syncData.server.state)"
+                       :color="item.color">
+                  {{ item.label }}
+                </n-tag>
+              </template>
             </template>
           </n-statistic>
         </n-card>
       </n-grid-item>
-
-      <n-grid-item v-if="store.syncData.server.addresses.length">
-        <n-card size="small">
-          <n-statistic label="监听地址"
-                       :value="store.syncData.server.addresses.map(line=>line.host
-                       +(packageProtocolOptions.find(line2=>line2.value === line.type)?.label??'未知')
-                       +':'+line.port).join('/')"/>
-        </n-card>
-      </n-grid-item>
-
-      <n-grid-item>
-        <n-card size="small">
+      <n-grid-item v-if="store.syncData.server.state===runState.running.value">
+        <n-card size="small" :content-style="{background:showChannel?'#03a9f426':'#fff',cursor:'pointer'}"
+                @click="showChannel = !showChannel">
           <n-statistic label="在线连接(认证/未认证)"
                        :value="store.syncData.server.authorized.size+'/'+store.syncData.server.unauthorized.size"/>
         </n-card>
@@ -601,7 +623,7 @@ onMounted(async () => {
     </n-grid>
 
     <!-- 服务端配置 -->
-    <n-card title="服务端配置" class="section-card">
+    <n-card title="服务端配置" class="section-card" v-show="showConfig">
       <n-form
           ref="formRef"
           :model="config"
@@ -682,7 +704,85 @@ onMounted(async () => {
         </div>
       </n-form>
     </n-card>
+    <n-card title="连接信息" class="section-card" v-show="showChannel">
+      <div style="font-weight: bolder;font-size: 16px">未认证连接</div>
+      <n-list v-if="store.syncData.server.unauthorized.size">
+        <n-list-item
+            v-for="[key, line] in store.syncData.server.unauthorized"
+            :key="key"
+        >
+          <n-flex align="center">
+            <n-text depth="3">#{{ key }}</n-text>
+            <n-text>
+              {{
+                line.remoteAddress.host.includes(':')
+                    ? `[${line.remoteAddress.host}]:${line.remoteAddress.port}`
+                    : `${line.remoteAddress.host}:${line.remoteAddress.port}`
+              }}
+            </n-text>
+            <n-tag size="small" type="warning">
+              {{ unauthorizedOptions.find(item => item.value === line.state)?.label ?? '未知' }}
+            </n-tag>
+            <n-text depth="3" style="font-size: 12px">
+              {{ formatDateTime(line.createTime) }}
+            </n-text>
+          </n-flex>
+        </n-list-item>
+      </n-list>
+      <div style="font-weight: bolder;font-size: 16px">已认证连接</div>
+      <n-list v-if="store.syncData.server.authorized.size>0">
+        <n-list-item v-for="line in [...store.syncData.server.authorized.values()].filter(item=>item.channels.size>0)"
+                     :key="line.id">
+          <n-flex vertical :size="8">
+            <!-- 客户端 -->
+            <n-flex align="center">
+              <n-text strong>客户端 #{{ line.id }}</n-text>
+              <n-tag size="small" type="success">
+                {{ runStateOptions.find(item => item.value === line.state)?.label ?? '未知' }}
+              </n-tag>
+              <n-text depth="3">
+                {{ line.channels.size }} 个数据连接
+              </n-text>
+            </n-flex>
+            <!-- 数据连接 -->
+            <n-list hoverable>
+              <n-list-item
+                  v-for="[id, channel] in line.channels"
+                  :key="id"
+              >
+                <n-flex align="center" :wrap="true">
+                  <n-text depth="3">#{{ id }}</n-text>
 
+                  <n-text>
+                    {{
+                      channel.remoteAddress.host.includes(':')
+                          ? `[${channel.remoteAddress.host}]:${channel.remoteAddress.port}`
+                          : `${channel.remoteAddress.host}:${channel.remoteAddress.port}`
+                    }}
+                  </n-text>
+
+                  <n-tag size="small" type="info">
+                    {{ packageProtocolOptions.find(item => item.value === channel.type)?.label ?? '未知' }}
+                  </n-tag>
+
+                  <n-tag size="small" type="success">
+                    {{ runStateOptions.find(item => item.value === channel.state)?.label ?? '未知' }}
+                  </n-tag>
+
+                  <n-text depth="3" style="font-size: 12px">
+                    创建：{{ formatDateTime(channel.createTime) }}
+                  </n-text>
+
+                  <n-text depth="3" style="font-size: 12px">
+                    最近活动：{{ formatDateTime(channel.lastRequestTime) }}
+                  </n-text>
+                </n-flex>
+              </n-list-item>
+            </n-list>
+          </n-flex>
+        </n-list-item>
+      </n-list>
+    </n-card>
     <!-- 在线连接 -->
     <n-card class="section-card">
       <template #header>
@@ -824,8 +924,7 @@ onMounted(async () => {
             <span
                 style="color: green;font-weight: bolder"
                 v-if="row.listenPort===0&&store.syncData.server.authorized.get(row.clientId)?.connected?.get(row.id)?.state=== runState.running.value">
-<!--              todo-->
-              {{ store.syncData.server.authorized.get(row.clientId)?.connected?.get(row.id) }}
+              {{ store.syncData.server.authorized.get(row.clientId)?.connected?.get(row.id)?.runningPort }}
             </span>
             <span v-else>{{ row.listenPort }}</span>
           </template>
@@ -958,7 +1057,4 @@ onMounted(async () => {
   padding-top: 8px;
 }
 
-.empty-state {
-  padding: 24px 0;
-}
 </style>

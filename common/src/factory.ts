@@ -1,5 +1,5 @@
 import {CreateClientRequest, CreateConnectionRequest, CreateMappingRequest} from "./entity";
-import {ConnectionRunData, StateData} from "./stateSync";
+import {StateData} from "./stateSync";
 import {runState, transportProtocol} from "./constant";
 
 export function createConnection(): CreateConnectionRequest {
@@ -40,8 +40,7 @@ export function createSyncState(): StateData {
             authorized: new Map(),
         },
         connection: {
-            authorized: new Map(),
-            unauthorized: new Map(),
+            details: new Map(),
         }
     }
 }

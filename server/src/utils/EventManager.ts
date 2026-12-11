@@ -58,12 +58,32 @@ export const NetworkEvent = {
             //认证失败
             reject: defineEvent<{ context: NetworkServerContext, info: any, type: ConnectionTypeType }>(),
         },
+        //映射服务
         mapping: {
             listen: {
-                success: defineEvent<{ id: number, port: number }>(),
-                error: defineEvent<{ id: number, info: any }>(),
+                running: defineEvent<{ clientId: number, mappingIds: number[] }>(),
+                over: defineEvent<{
+                    clientId: number,
+                    result: ({ id: number, port: number } | { id: number, error: any })[]
+                }>(),
             },
-            close: defineEvent<{ id: number, error?: any }>(),
+            close: defineEvent<{ mappingId: number, error?: any }>(),
+            session:{
+                open: defineEvent<{ sessionId: number, error?: any,mappingId:number,channelId:number}>(),
+                close: defineEvent<{ sessionId: number, error?: any,mappingId:number,channelId:number}>(),
+            },
+            replyError: defineEvent<{
+                info: any,
+                mappingId: number,
+                endpoint: {
+                    type: typeof packageProtocol.stream.value;
+                    socket: net.Socket
+                } | {
+                    type: typeof packageProtocol.datagram.value;
+                    socket: dgram.Socket
+                },
+                payload:Buffer
+            }>(),
         }
     },
     client: {

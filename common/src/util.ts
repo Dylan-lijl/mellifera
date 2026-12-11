@@ -1,4 +1,5 @@
 import {PageData} from "./Result";
+import {SYSTEM_ERROR} from "./ResultCode";
 
 export function createPagination(changeListener: () => void) {
     // 💡 关键：先声明一个确定引用的实体对象
@@ -45,6 +46,26 @@ export function mapGetOrCreate<K, V>(
         map.set(key, factory(key))
     }
     return map.get(key) as V;
+}
+
+export function assertNever(value: never): never {
+    throw new Error(`未处理的类型: ${String(value)}`);
+}
+
+export function getErrorMessage(error: any) {
+    if (typeof error === "string") {
+        return error;
+    }
+    if (error instanceof Error) {
+        return error.message;
+    }
+    if (error.code) {
+        return [error.message ? error.code + ':' + error.message : error.code, error.other ?? ""].join(",")
+    }
+    if (error) {
+        return error + "";
+    }
+    return SYSTEM_ERROR.code + ":" + SYSTEM_ERROR.message;
 }
 
 export class IdGenerator {

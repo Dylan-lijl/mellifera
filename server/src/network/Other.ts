@@ -4,12 +4,13 @@ import {TcpAndUdpBootstrap} from "@/network/client/TcpAndUdpBootstrap";
 import type {NetworkServerContext} from "@/types/network";
 import type {ServerMappingRunData} from "@mellifera/common/stateSync";
 import mapPortServiceManager from "@/network/MapPortServiceManager";
-import type {MappingEntity} from "@/db/MappingEntity";
+import {MappingEntity} from "@/db/MappingEntity";
 import GlobalNetworkManager from "@/network/GlobalNetworkManager";
-import {checkEmptyById, checkException} from "@mellifera/common";
+import {checkEmptyById} from "@mellifera/common";
 import {IS_DISABLED} from "@mellifera/common/ResultCode";
 import {controller} from "@/modules/service/controllers";
 import eventManager, {NetworkEvent} from "@/utils/EventManager";
+import {ResultApiException} from "@mellifera/common/CustomException";
 
 export class Other {
     connected = new Map<number, { bootstrap: TcpAndUdpBootstrap, token: string, id: number }>()
@@ -77,7 +78,7 @@ export class Other {
                 runningPort,
                 state: item.state,
                 createTime: Date.now(),
-                refreshTime:null
+                refreshTime: null
             });
 
             mappingRuntimeData.push({
@@ -93,25 +94,59 @@ export class Other {
         }
     }
 
-    async startMappingServer(entity: MappingEntity | null) {
+    async startMappingServer(entity: MappingEntity | MappingEntity[] | null, throwExce = false) {
         checkEmptyById(entity);
-        checkException(!entity.enabled, IS_DISABLED)
-        const connected = StateSyncManager.getState().server.authorized.get(entity.clientId)?.connected;
-        //如果不是空闲状态,说明已经被其他线程处理完或正在处理
-        if (connected?.get(entity.id)?.state ?? runState.idle.value !== runState.idle.value) {
-            return
+        const entities = Array.isArray(entity) ? entity : [entity];
+        const error = new Map<number, any>();
+        //根据clientId进行分组
+        const mappingMap = entities.reduce((map, item) => {
+            const list = map.get(item.clientId) ?? [];
+            list.push(item);
+            map.set(item.clientId, list);
+            return map;
+        }, new Map<number, MappingEntity[]>());
+        for (const [key, value] of mappingMap) {
+            //先获取状态
+            const connected = StateSyncManager.getState().server.authorized.get(key)?.connected;
+            //保存旧状态
+            const oldState = new Map<number, RunStateType>();
+            if (connected) {
+                for (const [cK, cV] of connected) {
+                    oldState.set(cK, cV.state);
+                }
+            }
+            //发布事件
+            await eventManager.emit(NetworkEvent.server.mapping.listen.running, {
+                clientId: key,
+                mappingIds: value.map(({id}) => id)
+            })
+            const result = []
+            for (const line of value) {
+                if (!line.enabled) {
+                    error.set(line.id, new ResultApiException(IS_DISABLED))
+                    continue;
+                }
+                //如果不是空闲状态,说明已经被其他线程处理完或正在处理
+                if (oldState?.get(line.id) ?? runState.idle.value !== runState.idle.value) {
+                    return
+                }
+                try {
+                    result.push(await mapPortServiceManager.addListener({
+                        type: line.protocol,
+                        id: line.id,
+                        clientId: line.clientId,
+                        skipPorts: line.disabledPorts,
+                        port: line.listenPort
+                    }));
+                } catch (e: any) {
+                    error.set(line.id, e);
+                }
+            }
+            await eventManager.emit(NetworkEvent.server.mapping.listen.over, {clientId: key as number, result})
         }
-        //暂时不维护其他状态
-        await mapPortServiceManager.addListener({
-            type: entity.protocol,
-            id: entity.id,
-            clientId: entity.clientId,
-            skipPorts: entity.disabledPorts,
-            port: entity.listenPort
-        })
-        await other.updateMappingRuntimeData(entity.clientId, mapPortServiceManager.findByClientId(entity.clientId)
-                .map(({id, port}) => ({id, port, state: runState.running.value}))
-            , GlobalNetworkManager.commandMap.get(entity.clientId))
+        if (throwExce) {
+            throw new Error([...error.values()].map(item => (item)).join("\r\n"))
+        }
     }
 
     async stopMappingServer(entity: MappingEntity | null) {

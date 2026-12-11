@@ -467,7 +467,6 @@ class MapPortServiceManager {
         socket: Socket
     ): Promise<void> {
         let sessionId: number | undefined;
-
         try {
             const client = globalNetworkManager.commandMap.get(clientId);
             checkEmptyById(client);
@@ -477,15 +476,12 @@ class MapPortServiceManager {
                 client,
                 packageProtocol.stream.value
             );
-
+            const channelId = this.getContextChannelId(checked);
             if (socket.destroyed) {
                 this.releaseChannel(this.getContextChannelId(checked));
                 return;
             }
-
-            const channelId = this.getContextChannelId(checked);
             sessionId = sessionIdGenerator.next();
-
             this.sessionMap.set(sessionId, {
                 mappingId,
                 clientId,
@@ -511,17 +507,25 @@ class MapPortServiceManager {
                     });
                 })
             });
-
+            await eventManager.emit(NetworkEvent.server.mapping.session.open,{
+                mappingId,channelId,sessionId
+            })
             socket.on('data', chunk => {
+                chunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
                 void controller.client.data(checked).data.relay({
                     mappingId,
                     sessionId: sessionId!,
-                    data: Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+                    data: chunk
                 }).catch(error => {
-                    this.onError(
+                    eventManager.emit(NetworkEvent.server.mapping.replyError, {
                         mappingId,
-                        error instanceof Error ? error : new Error(String(error))
-                    );
+                        info: error,
+                        payload: chunk,
+                        endpoint: {
+                            type: packageProtocol.stream.value,
+                            socket,
+                        }
+                    })
                     if (sessionId != null) {
                         void this.closeSession(sessionId);
                     }
@@ -576,15 +580,12 @@ class MapPortServiceManager {
                     this.udpAddressMap.delete(key);
                     this.sessionMap.delete(sessionId);
                 }
-
                 const checked = await this.selectDataConnect(
                     client,
                     packageProtocol.datagram.value,
                 );
-
                 const channelId = this.getContextChannelId(checked);
                 sessionId = sessionIdGenerator.next();
-
                 session = {
                     mappingId,
                     clientId,
@@ -609,24 +610,22 @@ class MapPortServiceManager {
                         );
                     })
                 };
-
                 this.sessionMap.set(sessionId, session);
                 this.udpAddressMap.set(key, sessionId);
+                await eventManager.emit(NetworkEvent.server.mapping.session.open,{
+                    mappingId,channelId,sessionId
+                })
             } else {
                 // 旧 Session 的 Channel 如果已经断开，清理后重新创建。
                 const channel = this.findDataChannel(clientId, session.channelId);
-
                 if (!channel) {
                     await this.closeSession(sessionId!);
-
                     const checked = await this.selectDataConnect(
                         client,
                         packageProtocol.datagram.value,
                     );
-
                     const channelId = this.getContextChannelId(checked);
                     sessionId = sessionIdGenerator.next();
-
                     session = {
                         mappingId,
                         clientId,
@@ -643,9 +642,11 @@ class MapPortServiceManager {
                             });
                         })
                     };
-
                     this.sessionMap.set(sessionId, session);
                     this.udpAddressMap.set(key, sessionId);
+                    await eventManager.emit(NetworkEvent.server.mapping.session.open,{
+                        mappingId,channelId,sessionId
+                    })
                 }
             }
 
@@ -660,19 +661,13 @@ class MapPortServiceManager {
                 sessionId: sessionId!,
                 data: message
             }).catch(error => {
-                this.onError(
-                    mappingId,
-                    error instanceof Error ? error : new Error(String(error))
-                );
+                logger.warn(error)
                 if (sessionId != null) {
                     void this.closeSession(sessionId);
                 }
             });
         } catch (error) {
-            this.onError(
-                mappingId,
-                error instanceof Error ? error : new Error(String(error))
-            );
+            logger.warn(error)
         }
     }
 
@@ -686,13 +681,6 @@ class MapPortServiceManager {
                 item.available &&
                 item.variable?.channelId === channelId
             );
-    }
-
-    /**
-     * 监听错误处理。
-     */
-    private onError(id: number, error: Error): void {
-        console.error(`[MapPortServiceManager] Listener ${id}:`, error);
     }
 
     // ----------------------------------------------------------------
@@ -768,14 +756,14 @@ class MapPortServiceManager {
     /**
      * 批量创建监听。
      */
-    async addListeners(ports: ListenerConfig[]): Promise<void> {
-        await Promise.all(ports.map(item => this.addListener(item)));
+    async addListeners(ports: ListenerConfig[]) {
+        return await Promise.all(ports.map(item => this.addListener(item)));
     }
 
     /**
      * 创建单个监听。
      */
-    async addListener(item: ListenerConfig): Promise<void> {
+    async addListener(item: ListenerConfig): Promise<{ id: number, port: number } | { id: number, error: any }> {
 
         try {
             if (
@@ -816,7 +804,7 @@ class MapPortServiceManager {
             const address = runtime.server.address();
 
             if (!address || typeof address === 'string') {
-                await this.closeRuntime(runtime.server);
+                await this.closeRuntime(runtime.server,item.id);
                 throw new Error('Unable to get listener address');
             }
 
@@ -826,7 +814,7 @@ class MapPortServiceManager {
             let line = this.map.get(actualPort);
 
             if (line?.[slot]) {
-                await this.closeRuntime(runtime.server);
+                await this.closeRuntime(runtime.server,item.id);
 
                 throw new Error(
                     `${slot.toUpperCase()} port already registered: ${actualPort}`
@@ -839,16 +827,9 @@ class MapPortServiceManager {
             }
 
             line[slot] = runtime;
-
+            return {id: item.id, port: actualPort};
         } catch (error) {
-            const err = error instanceof Error
-                ? error
-                : new Error(String(error));
-
-            this.onError(item.id, err);
-
-            // 不能吞掉异常，否则 Promise.all 无法知道监听失败
-            throw err;
+            return {id: item.id, error};
         }
     }
 
@@ -901,7 +882,7 @@ class MapPortServiceManager {
                 });
 
                 server.on('error', error => {
-                    this.onError(item.id, error);
+                    logger.warn(error);
                 });
 
                 const address = server.address();
@@ -981,7 +962,7 @@ class MapPortServiceManager {
                 });
 
                 socket.on('error', error => {
-                    this.onError(item.id, error);
+                    logger.warn(error)
                 });
 
                 const address = socket.address();
@@ -1050,24 +1031,29 @@ class MapPortServiceManager {
      * 统一关闭监听服务。
      */
     private async closeRuntime(
-        server: Server | DatagramSocket
+        server: Server | DatagramSocket,
+        mappingId: number,
+        error?: any
     ): Promise<void> {
-
-        if (server instanceof net.Server) {
-            await this.closeTcp(server);
-            return;
-        }
-
-        await new Promise<void>(resolve => {
-            try {
-                server.close(() => resolve());
-            } catch {
-                resolve();
+        try {
+            if (server instanceof net.Server) {
+                await this.closeTcp(server);
+                return;
             }
-        });
+
+            await new Promise<void>(resolve => {
+                try {
+                    server.close(() => resolve());
+                } catch {
+                    resolve();
+                }
+            });
+        } finally {
+            await eventManager.emit(NetworkEvent.server.mapping.close, {mappingId, error})
+        }
     }
 
-    async closeSession(sessionId: number): Promise<void> {
+    async closeSession(sessionId: number, error?: any): Promise<void> {
         const item = this.sessionMap.get(sessionId)
         if (!item) {
             return
@@ -1092,14 +1078,17 @@ class MapPortServiceManager {
         } catch (error) {
             logger.error(error);
         }
-
+        await eventManager.emit(NetworkEvent.server.mapping.session.close, {
+            sessionId,
+            error,
+            mappingId: item.mappingId,
+            channelId: item.channelId
+        })
         // 通知客户端关闭对应的目标连接
         const client = globalNetworkManager.commandMap.get(item.clientId)
-
         if (!client?.available) {
             return
         }
-
         try {
             await controller.client.command(client)
                 .connection.closeSession({
@@ -1107,10 +1096,7 @@ class MapPortServiceManager {
                     sessionId
                 })
         } catch (error) {
-            this.onError(
-                item.mappingId,
-                error instanceof Error ? error : new Error(String(error))
-            )
+            logger.warn(error);
         }
     }
 
@@ -1143,19 +1129,14 @@ class MapPortServiceManager {
         if (!line.tcp && !line.udp) {
             this.map.delete(port);
         }
-        const result = {
-            id: runtime.id,
-            info: undefined as unknown
-        }
         try {
             // 先关闭这个映射的所有活动 Session
             await this.closeSessionsByMappingId(runtime.id);
             // 再关闭监听服务
-            await this.closeRuntime(runtime.server);
+            await this.closeRuntime(runtime.server,runtime.id);
         } catch (e) {
-            result.info = e;
+            logger.warn(e);
         }
-        await eventManager.emit(NetworkEvent.server.mapping.close, result);
         return true;
     }
 

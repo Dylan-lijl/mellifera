@@ -24,7 +24,7 @@ export const CommandController = defineController("command",
             if(!this.context.variable?.id){
                 return
             }
-            const connectionRunData = StateSyncManager.getState().server.connected.get(this.context.variable.id);
+            const connectionRunData = StateSyncManager.getState().server.authorized.get(this.context.variable.id);
             if(!connectionRunData||connectionRunData.state !== runState.running.value){
                 return;
             }

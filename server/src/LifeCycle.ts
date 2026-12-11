@@ -2,11 +2,12 @@ import StateSyncManager from "@/StateSyncManager";
 import eventManager, {NetworkEvent} from "@/utils/EventManager";
 import {connectionType, packageProtocol, runState, unauthorized} from "@mellifera/common/constant";
 import {logger} from "@/utils";
-import type {ClientConnectionRunData} from "@mellifera/common/stateSync";
+import type {ClientConnectionRunData, ServerMappingRunData} from "@mellifera/common/stateSync";
+import {assertNever, getErrorMessage} from "@mellifera/common/util";
+import GlobalNetworkManager from "@/network/GlobalNetworkManager";
+import {controller} from "@/modules/service/controllers";
+import type {NetworkServerContext} from "@/types/network";
 
-function getMessage(error: any) {
-    return typeof error === "string" ? error : error ?? '未知错误';
-}
 
 /**
  * 启动成功更新对应数据
@@ -37,7 +38,7 @@ function serverStartError(data: typeof NetworkEvent.server.start.error.__payload
     }
     const server = StateSyncManager.getState().server;
     server.state = runState.idle.value;
-    server.error = getMessage(data.info);
+    server.error = getErrorMessage(data.info);
     server.authorized.clear();
     server.unauthorized.clear();
     server.addresses.length = 0;
@@ -65,7 +66,7 @@ function serverStopError(data: typeof NetworkEvent.server.stop.error.__payload) 
     }
     const server = StateSyncManager.getState().server;
     server.state = data.oldState;
-    server.error = getMessage(data.info);
+    server.error = getErrorMessage(data.info);
 }
 
 /**
@@ -106,7 +107,7 @@ function serverLifecycleResolve(
     if (!data) {
         return;
     }
-    const { context, type } = data;
+    const {context, type} = data;
     const id = context.variable?.id;
     if (!id) {
         logger.warn("通过认证但是未找到id");
@@ -124,7 +125,7 @@ function serverLifecycleResolve(
                 channels: new Map(),
                 connected: new Map(),
                 state: runState.running.value,
-                error: { message: null }
+                error: {message: null}
             };
             server.authorized.set(id, connectionRunData);
         } else {
@@ -132,11 +133,7 @@ function serverLifecycleResolve(
             connectionRunData.state = runState.running.value;
             connectionRunData.error.message = null;
         }
-
-        return;
-    }
-    // 数据连接认证成功
-    if (type === connectionType.data.value) {
+    } else if (type === connectionType.data.value) {
         if (!connectionRunData) {
             logger.warn("数据连接通过了,但是未找到命令连接" + id);
             return;
@@ -163,6 +160,8 @@ function serverLifecycleResolve(
             channelData.state = runState.running.value;
         }
         server.unauthorized.delete(context.contextId);
+    } else {
+        assertNever(type);
     }
 }
 
@@ -213,7 +212,7 @@ function clientConnectError(data: typeof NetworkEvent.client.connect.error.__pay
         return;
     }
     item.state = runState.idle.value;
-    item.error.message = getMessage(data.info);
+    item.error.message = getErrorMessage(data.info);
 }
 
 /**
@@ -265,9 +264,105 @@ function clientDisconnectError(data: typeof NetworkEvent.client.disconnect.error
     if (!item) {
         return;
     }
-    resetDetail(item).error.message = getMessage(data.info);
+    resetDetail(item).error.message = getErrorMessage(data.info);
 }
 
+async function refreshRuntime(connected: Map<number, ServerMappingRunData>, context?: NetworkServerContext) {
+    if (context) {
+        await controller.client.command(context).connection
+            .updateMappingRuntimeData([...connected.values()].map(({id, runningPort, state}) => ({
+                id,
+                runningPort,
+                state
+            })));
+    }
+}
+
+async function serverMappingListenRunning(data: typeof NetworkEvent.server.mapping.listen.running.__payload) {
+    if (!data) {
+        return
+    }
+    const item = StateSyncManager.getState().server.authorized.get(data.clientId)
+    if (!item) {
+        return;
+    }
+    data.mappingIds.forEach((id: number) => {
+        const connect = item.connected.get(id);
+        if (connect) {
+            connect.runningPort = -1;
+            connect.state = runState.running.value;
+        } else {
+            item.connected.set(id, {
+                id,
+                clientId: data.clientId,
+                contextId: item.contextId,
+                state: runState.running.value,
+                refreshTime: null,
+                createTime: Date.now(),
+                runningPort: -1
+            });
+        }
+    })
+    //通知客户端
+    await refreshRuntime(item.connected, GlobalNetworkManager.commandMap.get(data.clientId))
+}
+
+async function serverMappingListenOver(data: typeof NetworkEvent.server.mapping.listen.over.__payload) {
+    if (!data) {
+        return
+    }
+    const item = StateSyncManager.getState().server.authorized.get(data.clientId)
+    const context = GlobalNetworkManager.commandMap.get(data.clientId);
+    if (!item || !context) {
+        return;
+    }
+    for (const line of data.result) {
+        const mapping = item.connected.get(line.id);
+        if (mapping) {
+            if ('port' in line) {
+                mapping.runningPort = line.port;
+                mapping.state = runState.running.value;
+            } else if ('error' in line) {
+                mapping.runningPort = -1;
+                mapping.state = runState.idle.value;
+            } else {
+                assertNever(line)
+            }
+        } else {
+            if ('port' in line) {
+                item.connected.set(line.id, {
+                    id: line.id,
+                    clientId: data.clientId,
+                    contextId: context.contextId,
+                    state: runState.running.value,
+                    refreshTime: null,
+                    createTime: Date.now(),
+                    runningPort: line.port
+                });
+            } else if ('error' in line) {
+                item.connected.set(line.id, {
+                    id: line.id,
+                    clientId: data.clientId,
+                    contextId: context.contextId,
+                    state: runState.idle.value,
+                    refreshTime: null,
+                    createTime: Date.now(),
+                    runningPort: -1
+                });
+            } else {
+                assertNever(line)
+            }
+        }
+    }
+    //通知客户端
+    await refreshRuntime(item.connected, GlobalNetworkManager.commandMap.get(data.clientId))
+}
+async function serverMappingSessionOpen(data: typeof NetworkEvent.server.mapping.session.open.__payload) {
+    logger.info(data)
+}
+async function serverMappingSessionClose(data: typeof NetworkEvent.server.mapping.session.close.__payload) {
+    logger.info(data)
+}
 function registerListener() {
     eventManager.on(NetworkEvent.server.start.running, () => void (StateSyncManager.getState().server.state = runState.starting.value))
     eventManager.on(NetworkEvent.server.start.success, serverStartSuccess)
@@ -279,16 +374,22 @@ function registerListener() {
     eventManager.on(NetworkEvent.server.lifecycle.disconnect, serverLifecycleDisconnection)
     //以下可以作为日志,但是这里先不做
     eventManager.on(NetworkEvent.server.lifecycle.error.decode, (data) => {
-        data && logger.error(`[server.lifecycle.error.decode] ${getMessage(data.info)}-->contextId:${data.context.contextId};payloadLength:${data.payload.length}`);
+        data && logger.error(`[server.lifecycle.error.decode] ${getErrorMessage(data.info)}-->contextId:${data.context.contextId};payloadLength:${data.payload.length}`);
     })
     eventManager.on(NetworkEvent.server.lifecycle.error.socketError, (data) => {
-        data && logger.error(`[server.lifecycle.error.socketError] ${getMessage(data.info)}-->contextId:${data.context.contextId}`);
+        data && logger.error(`[server.lifecycle.error.socketError] ${getErrorMessage(data.info)}-->contextId:${data.context.contextId}`);
     })
     eventManager.on(NetworkEvent.server.lifecycle.error.dispatch, (data) => {
         const {payload, ...other} = data.frame;
-        data && logger.error(`[server.lifecycle.error.dispatch] ${getMessage(data.info)}-->contextId:${data.context.contextId};${JSON.stringify(other)};payloadLength:${payload.length}`);
+        data && logger.error(`[server.lifecycle.error.dispatch] ${getErrorMessage(data.info)}-->contextId:${data.context.contextId};${JSON.stringify(other)};payloadLength:${payload.length}`);
     })
     eventManager.on(NetworkEvent.server.lifecycle.resolve, serverLifecycleResolve)
+    // eventManager.on(NetworkEvent.server.lifecycle.reject, serverLifecycleResolve)
+    //===========================================================================================
+    eventManager.on(NetworkEvent.server.mapping.listen.running, serverMappingListenRunning)
+    eventManager.on(NetworkEvent.server.mapping.listen.over, serverMappingListenOver)
+    eventManager.on(NetworkEvent.server.mapping.session.open, serverMappingSessionOpen)
+    eventManager.on(NetworkEvent.server.mapping.session.close, serverMappingSessionClose)
     //===========================================================================================
     eventManager.on(NetworkEvent.client.connect.running, clientConnectRunning)
     eventManager.on(NetworkEvent.client.connect.success, clientConnectSuccess)
