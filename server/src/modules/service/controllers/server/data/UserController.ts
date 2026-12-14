@@ -56,7 +56,8 @@ export const UserController = defineController("user",
                     token: client.token,
                     id: client.id,
                     channelId: request.channelId,
-                    lastRequestTime: new Date().getTime()
+                    lastRequestTime: new Date().getTime(),
+                    role:connectionType.data.value,
                 };
                 this.context.available = true;
                 await controller.client.command(command!).connection.passData({channelId: [request.channelId]});
@@ -70,7 +71,7 @@ export const UserController = defineController("user",
                     const now = new Date().getTime();
                     //检测时间
                     const lastRequestTime = this.context.variable!.lastRequestTime;
-                    if (lastRequestTime + delay * 2 <= Date.now()) {
+                    if (lastRequestTime + delay * 2 >= Date.now()) {
                         await controller.client.data(this.context).command.ping();
                         //同步页面信息
                         const channelData = StateSyncManager.getState().server.authorized.get(client.id)?.channels?.get(request.channelId);

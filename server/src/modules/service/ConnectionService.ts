@@ -25,7 +25,7 @@ import {
 import {Op, type WhereOptions,} from "sequelize";
 import type {PageData} from "@mellifera/common/Result";
 import StateSyncManager from "@/StateSyncManager";
-import {runState} from "@mellifera/common/constant";
+import {connectionType, runState} from "@mellifera/common/constant";
 import {mapGetOrCreate} from "@mellifera/common/util";
 import {SELECTION_DISABELD} from "@mellifera/common/ResultCode";
 import {NOT_CONNECTED} from "@mellifera/common/ResultCode";
@@ -201,7 +201,12 @@ export class ConnectionService {
             //发送验证信息
             await serverRpc?.user?.auth({token: connection.token, type: 1, channelId: -1});
             //绑定
-            bootstrap.cmdStream.context.variable = {token: connection.token, id, lastRequestTime: Date.now()}
+            bootstrap.cmdStream.context.variable = {
+                token: connection.token,
+                id,
+                lastRequestTime: Date.now(),
+                role: connectionType.data.value
+            }
             bootstrap.cmdStream.context.available = true;
             await eventManager.emit(NetworkEvent.client.connect.success, bootstrap.cmdStream.context);
         } catch (error: any) {
@@ -221,7 +226,7 @@ export class ConnectionService {
                     context.bootstrap.cmdStream.context
                 )?.common?.disconnect({});
             }
-        }catch (e){
+        } catch (e) {
             logger.warn(e);
         } finally {
             // 本地统一清理

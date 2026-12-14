@@ -17,10 +17,11 @@ import {
   type FormRules,
 } from 'naive-ui'
 import {PlayOutline, StopOutline} from '@vicons/ionicons5'
-import type {
-  ListClientResponse,
-  ListMappingResponse,
-  ServerConfig
+import {
+  type ChannelCloseByPageRequest, channelCloseLoading,
+  type ListClientResponse,
+  type ListMappingResponse,
+  type ServerConfig
 } from "@mellifera/common/entity";
 import {
   contentContainer,
@@ -28,7 +29,8 @@ import {
   networkTypeOptions, packageProtocolOptions,
   runState,
   runStateOptions,
-  type RunStateType, transportProtocolOptions, unauthorizedOptions
+  type RunStateType, transportProtocolOptions, unauthorizedOptions,
+  ALL_CHANNEL, CHECKED_CHANNEL, ALL_CLIENT_CHANNEL, type PackageProtocolType
 } from "@mellifera/common/constant";
 import {useStore} from "@/store";
 import type {NetworkIpInfo} from "@mellifera/common/types";
@@ -514,6 +516,33 @@ function mappingRowClassName(row: ListMappingResponse) {
       : ''
 }
 
+const closeChannelRequesting = computed(
+    () => store.apiState.service.server.closeChannel.requesting
+);
+
+function isClientCloseDisabled(clientId: number): boolean {
+  const requesting = closeChannelRequesting.value;
+
+  return requesting.has(channelCloseLoading({type: ALL_CHANNEL}))
+      || requesting.has(channelCloseLoading({type: ALL_CLIENT_CHANNEL, clientId: 0}))
+      || [...requesting].some(key => (key as string).startsWith(`${CHECKED_CHANNEL}-${clientId}-`));
+}
+
+function isChannelCloseDisabled(clientId: number): boolean {
+  const requesting = closeChannelRequesting.value;
+  return requesting.has(channelCloseLoading({type: ALL_CHANNEL}))
+      || requesting.has(channelCloseLoading({type: ALL_CLIENT_CHANNEL, clientId}))
+      || requesting.has(channelCloseLoading({type: ALL_CLIENT_CHANNEL, clientId: 0}));
+}
+
+function closeSession(request: ChannelCloseByPageRequest) {
+  store.service.server.closeChannel(request).errorMessage((r) => extractErrorMessage(r)).get();
+}
+
+function openChannel(id: number, type: PackageProtocolType) {
+  store.service.server.openChannel({id, type}).errorMessage((r) => extractErrorMessage(r)).get();
+}
+
 onMounted(async () => {
   await loadConfig()
   await loadClientData()
@@ -610,8 +639,9 @@ onMounted(async () => {
       <n-grid-item v-if="store.syncData.server.state===runState.running.value">
         <n-card size="small" :content-style="{background:showChannel?'#03a9f426':'#fff',cursor:'pointer'}"
                 @click="showChannel = !showChannel">
-          <n-statistic label="在线连接(认证/未认证)"
-                       :value="store.syncData.server.authorized.size+'/'+store.syncData.server.unauthorized.size"/>
+          <n-statistic label="数据连接(认证/未认证)"
+                       :value="[...store.syncData.server.authorized.values()]
+  .reduce((total, item) => total + item.channels.size, 0)+'/'+store.syncData.server.unauthorized.size"/>
         </n-card>
       </n-grid-item>
 
@@ -704,7 +734,19 @@ onMounted(async () => {
         </div>
       </n-form>
     </n-card>
-    <n-card title="连接信息" class="section-card" v-show="showChannel">
+    <n-card class="section-card" v-show="showChannel">
+      <template #header>
+        <div style="display: flex;justify-content: space-between">
+          <span>数据连接信息</span>
+          <div>
+            <n-button size="small" type="error" quaternary :disabled="[...store.syncData.server.authorized.values()]
+  .reduce((total, item) => total + item.channels.size, 0)<=0" @click="()=>closeSession({type:ALL_CHANNEL})"
+                      :loading="store.apiState.service.server.closeChannel.requesting.has(channelCloseLoading({type:ALL_CHANNEL}))">
+              关闭全部
+            </n-button>
+          </div>
+        </div>
+      </template>
       <div style="font-weight: bolder;font-size: 16px">未认证连接</div>
       <n-list v-if="store.syncData.server.unauthorized.size">
         <n-list-item
@@ -731,21 +773,33 @@ onMounted(async () => {
       </n-list>
       <div style="font-weight: bolder;font-size: 16px">已认证连接</div>
       <n-list v-if="store.syncData.server.authorized.size>0">
-        <n-list-item v-for="line in [...store.syncData.server.authorized.values()].filter(item=>item.channels.size>0)"
+        <n-list-item v-for="line in [...store.syncData.server.authorized.values()]"
                      :key="line.id">
           <n-flex vertical :size="8">
-            <!-- 客户端 -->
-            <n-flex align="center">
-              <n-text strong>客户端 #{{ line.id }}</n-text>
-              <n-tag size="small" type="success">
-                {{ runStateOptions.find(item => item.value === line.state)?.label ?? '未知' }}
-              </n-tag>
-              <n-text depth="3">
-                {{ line.channels.size }} 个数据连接
-              </n-text>
-            </n-flex>
             <!-- 数据连接 -->
             <n-list hoverable>
+              <template #header>
+                <n-flex align="center">
+                  <n-text strong>客户端 #{{ line.id }}</n-text>
+                  <n-tag size="small" type="success">
+                    {{ runStateOptions.find(item => item.value === line.state)?.label ?? '未知' }}
+                  </n-tag>
+                  <n-text depth="3">
+                    {{ line.channels.size }} 个数据连接
+                  </n-text>
+                  <n-button size="small" type="error" quaternary
+                            @click="()=>closeSession({type:ALL_CLIENT_CHANNEL,clientId:line.id})"
+                            :loading="store.apiState.service.server.closeChannel.requesting.has(
+                              channelCloseLoading({type: ALL_CLIENT_CHANNEL, clientId: line.id})
+                            )"
+                            :disabled="line.channels.size <= 0 || isClientCloseDisabled(line.id)"
+                  >关闭全部
+                  </n-button>
+                  <n-dropdown :options="packageProtocolOptions" @select="(_,option)=>openChannel(line.id,option.value as PackageProtocolType)">
+                    <n-button size="small" type="info" quaternary>新建</n-button>
+                  </n-dropdown>
+                </n-flex>
+              </template>
               <n-list-item
                   v-for="[id, channel] in line.channels"
                   :key="id"
@@ -777,6 +831,16 @@ onMounted(async () => {
                     最近活动：{{ formatDateTime(channel.lastRequestTime) }}
                   </n-text>
                 </n-flex>
+                <template #suffix>
+                  <n-button quaternary type="error"
+                            @click="()=>closeSession({type:CHECKED_CHANNEL,clientId:line.id,channelId:channel.channelId})"
+                            :loading="store.apiState.service.server.closeChannel.requesting.has(
+                                channelCloseLoading({type: CHECKED_CHANNEL, clientId: line.id, channelId: channel.channelId})
+                              )"
+                            :disabled="isChannelCloseDisabled(line.id)">
+                    关闭
+                  </n-button>
+                </template>
               </n-list-item>
             </n-list>
           </n-flex>

@@ -1,22 +1,34 @@
-import {
-    method,
-    type ApiPathType,
-    convertToPaths, type WrapperName,
-} from "./definition"
+import {type ApiPathType, convertToPaths, method, type WrapperName,} from "./definition"
 import {type AppInfo, NetworkIpInfo} from "../types";
-import type {ReloadType} from "../constant";
+import {ALL_CHANNEL, ReloadType} from "../constant";
 import {
-    CreateClientRequest, CreateConnectionMappingRequest,
-    CreateConnectionRequest, CreateMappingRequest, DeleteByIdRequest, EnabledRequest,
-    ByIdRequest, InfoClientResponse,
-    InfoConnectionResponse, InfoMappingResponse, type ListClientRequest, ListClientResponse,
+    ByIdRequest,
+    ChannelCloseByPageRequest, channelCloseLoading,
+    ChannelCloseRequest,
+    ChannelCreateRequest,
+    CreateClientRequest,
+    CreateConnectionMappingRequest,
+    CreateConnectionRequest,
+    CreateMappingRequest,
+    DeleteByIdRequest,
+    EnabledRequest,
+    InfoClientResponse,
+    InfoConnectionResponse,
+    InfoMappingResponse,
+    type ListClientRequest,
+    ListClientResponse,
     ListConnectionMappingRequest,
     ListConnectionMappingResponse,
-    ListConnectionResponse, ListMappingRequest,
+    ListConnectionResponse,
+    ListMappingRequest,
     ListMappingResponse,
-    SearchAndPageRequest, ServerConfig, UpdateClientRequest,
-    UpdateConnectionMappingRequest, UpdateConnectionRequest, UpdateMappingRequest, ChannelCreateRequest,
-    ChannelCloseRequest
+    OpenChannelRequest,
+    SearchAndPageRequest,
+    ServerConfig,
+    UpdateClientRequest,
+    UpdateConnectionMappingRequest,
+    UpdateConnectionRequest,
+    UpdateMappingRequest
 } from "../entity";
 import {PageData} from "../Result";
 
@@ -127,6 +139,11 @@ export const ServerApiDefinition = {
     start: method<() => Promise<void>>({wrappers: commonWrapper}),
     stop: method<() => Promise<void>>({wrappers: commonWrapper}),
     disconnect: method<(request: ByIdRequest) => Promise<void>>({wrappers: commonWrapper}),
+    closeChannel: method<(request: ChannelCloseByPageRequest) => Promise<void>>({
+        wrappers: commonWrapper,
+        loading: channelCloseLoading
+    }),
+    openChannel: method<(request: OpenChannelRequest) => Promise<void>>({wrappers: commonWrapper}),
 }
 export const ServiceApiDefinition = {
     connection: ConnectionApiDefinition,

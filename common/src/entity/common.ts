@@ -1,10 +1,13 @@
 import z from "zod";
 import {
+    ALL_CHANNEL,
+    ALL_CLIENT_CHANNEL,
+    CHECKED_CHANNEL,
     networkType,
     NetworkType,
-    networkTypeOptions, packageProtocol, packageProtocolOptions, PackageProtocolType,
-    transportProtocolOptions,
-    TransportProtocolType
+    networkTypeOptions,
+    packageProtocolOptions,
+    PackageProtocolType
 } from "../constant";
 
 export const DeleteByIdDefinition = z.object({
@@ -20,12 +23,14 @@ export const ByIdDefinition = z.object({
 
 export interface ByIdRequest extends z.infer<typeof ByIdDefinition> {
 }
+
 export const TokenDefinition = z.object({
     token: z.string().min(1),
 }).describe("token");
 
 export interface TokenRequest extends z.infer<typeof TokenDefinition> {
 }
+
 export const EnabledDefinition = z.object({
     id: z.int().min(1),
     enabled: z.boolean(),
@@ -56,6 +61,7 @@ export const SearchAndPageDefinition = SearchDefinition
 
 export interface SearchAndPageRequest extends z.infer<typeof SearchAndPageDefinition> {
 }
+
 export const ServerConfig = z.object({
     mode: z.union(
         networkTypeOptions.map(item => z.literal(item.value)) as [
@@ -76,7 +82,7 @@ export const ServerConfig = z.object({
     }
 });
 export const ChannelCreateDefinition = ByIdDefinition.extend({
-    type:  z.union(
+    type: z.union(
         packageProtocolOptions.map(item => z.literal(item.value)) as [
             z.ZodLiteral<PackageProtocolType>,
             z.ZodLiteral<PackageProtocolType>,
@@ -84,11 +90,47 @@ export const ChannelCreateDefinition = ByIdDefinition.extend({
         ]
     ).describe("连接类型"),
 })
+
 export interface ChannelCreateRequest extends z.infer<typeof ChannelCreateDefinition> {
 }
+
 export const ChannelCloseDefinition = ByIdDefinition.extend({
     channelId: z.number().int()
 })
+
 export interface ChannelCloseRequest extends z.infer<typeof ChannelCloseDefinition> {
 }
+
 export type ServerConfig = z.infer<typeof ServerConfig>;
+
+export const ChannelCloseByPageDefinition = z.discriminatedUnion('type', [
+    z.object({
+        type: z.literal(ALL_CHANNEL),
+    }),
+    z.object({
+        type: z.literal(ALL_CLIENT_CHANNEL),
+        clientId: z.number(),
+    }),
+    z.object({
+        type: z.literal(CHECKED_CHANNEL),
+        clientId: z.number(),
+        channelId: z.number(),
+    }),
+]);
+export type ChannelCloseByPageRequest = z.infer<typeof ChannelCloseByPageDefinition>;
+export const OpenChannelDefinition = ByIdDefinition.extend({
+    type: z.union(
+        packageProtocolOptions.map(item => z.literal(item.value)) as [
+            z.ZodLiteral<PackageProtocolType>,
+            z.ZodLiteral<PackageProtocolType>,
+            ...z.ZodLiteral<PackageProtocolType>[]
+        ]
+    ),
+})
+
+export interface OpenChannelRequest extends z.infer<typeof OpenChannelDefinition> {
+}
+
+export function channelCloseLoading(request: ChannelCloseByPageRequest): string {
+    return `${request.type}-${request.type === ALL_CHANNEL ? 0 : request.clientId}-${request.type === CHECKED_CHANNEL ? request.channelId : 0}`
+}

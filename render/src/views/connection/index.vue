@@ -114,59 +114,59 @@
         </div>
         <div v-if="showChannel">
           <n-divider/>
-          <div style="text-align: right">
-            <n-popover>
-              <template #trigger>
-                <n-button type="info" quaternary>添加</n-button>
-              </template>
-              <div v-for="line in packageProtocolOptions">
-                <n-button type="default" quaternary @click="()=>createChannel(item.id,line.value)">
-                  {{ line.label }}
-                </n-button>
+          <n-list hoverable>
+            <template #header>
+              <div style="text-align: right">
+                <n-popover>
+                  <template #trigger>
+                    <n-button type="info" quaternary>添加</n-button>
+                  </template>
+                  <div v-for="line in packageProtocolOptions">
+                    <n-button type="default" quaternary @click="()=>createChannel(item.id,line.value)">
+                      {{ line.label }}
+                    </n-button>
+                  </div>
+                </n-popover>
               </div>
-            </n-popover>
-          </div>
-          <SupperTable
-              :columns="channelColumns"
-              :data="[...(store.syncData.connection.details.get(item.id)?.channels?.values() ?? [])]"
-              :row-key="(row) => row.id"
-              :bordered="false"
-              :single-line="false"
-              size="small"
-          >
-            <template #render="{row,column}">
-              <template v-if="column.key==='type'">
-                <template v-if="packageProtocolOptions.find(line => row.type === line.value)">
-                  <NTag :color="packageProtocolOptions.find(line => row.type === line.value)!.color">
-                    {{ packageProtocolOptions.find(line => row.type === line.value)!.label }}
-                  </NTag>
-                </template>
-                <template v-else>
-                  未知
-                </template>
-              </template>
-              <template v-else-if="column.key==='state'">
-                <template v-if="runStateOptions.find(line => row.state === line.value)">
-                  <NTag :color="runStateOptions.find(line => row.state === line.value)!.color">
-                    {{ runStateOptions.find(line => row.state === line.value)!.label }}
-                  </NTag>
-                </template>
-                <template v-else>
-                  未知
-                </template>
-              </template>
-              <template v-else-if="column.key==='lastRequestTime'">
-                {{ formatDateTime(row.lastRequestTime) }}
-              </template>
-              <template v-else-if="column.key==='actions'">
-                <n-button type="warning" size="small" quaternary @click="()=>closeChannel(item.id,row.id)">关闭
+            </template>
+            <n-list-item
+                v-for="[id, channel] in store.syncData.connection.details.get(item.id)?.channels"
+                :key="id"
+            >
+              <n-flex align="center" :wrap="true">
+                <n-text depth="3">#{{ id }}</n-text>
+                <n-text>
+                  {{
+                    channel.localAddress.host.includes(':')
+                        ? `[${channel.localAddress.host}]:${channel.localAddress.port}`
+                        : `${channel.localAddress.host}:${channel.localAddress.port}`
+                  }}
+                </n-text>
+
+                <n-tag size="small" type="info">
+                  {{ packageProtocolOptions.find(item => item.value === channel.type)?.label ?? '未知' }}
+                </n-tag>
+
+                <n-tag size="small" type="success">
+                  {{ runStateOptions.find(item => item.value === channel.state)?.label ?? '未知' }}
+                </n-tag>
+
+                <n-text depth="3" style="font-size: 12px">
+                  创建：{{ formatDateTime(channel.createTime) }}
+                </n-text>
+
+                <n-text depth="3" style="font-size: 12px">
+                  最近活动：{{ formatDateTime(channel.lastRequestTime) }}
+                </n-text>
+              </n-flex>
+              <template #suffix>
+                <n-button quaternary type="error"
+                          @click="()=>closeChannel(channel.id,channel.channelId)">
+                  关闭
                 </n-button>
               </template>
-              <template v-else>
-                {{ (row as any)[column.key] }}
-              </template>
-            </template>
-          </SupperTable>
+            </n-list-item>
+          </n-list>
         </div>
         <n-divider></n-divider>
         <div class="mapping-header">
@@ -398,14 +398,16 @@ import {
 } from '@vicons/ionicons5'
 import {EditFilled} from '@vicons/antd'
 import {createPagination} from "@mellifera/common/util";
-import type {
-  SearchRequest,
-  ListConnectionResponse,
-  InfoConnectionResponse, ListConnectionMappingResponse, UpdateConnectionMappingRequest
+import {
+  type SearchRequest,
+  type ListConnectionResponse,
+  type InfoConnectionResponse, type ListConnectionMappingResponse, type UpdateConnectionMappingRequest,
+  channelCloseLoading
 } from "@mellifera/common/entity";
 import {useStore} from "@/store";
 import Detail from "./detail.vue"
 import {
+  ALL_CLIENT_CHANNEL, CHECKED_CHANNEL,
   contentContainer,
   packageProtocol,
   packageProtocolOptions, type PackageProtocolType,
@@ -466,43 +468,6 @@ async function reloadMappingData(connectionId: number) {
   }
 }
 
-const channelColumns: SuperTableColumn<ChannelRunData> = reactive([
-  {
-    title: 'channelId',
-    key: 'id',
-    minWidth: 80,
-    resizable: true,
-  },
-  {
-    title: '类型',
-    key: 'type',
-    minWidth: 80,
-    resizable: true,
-  }, {
-    title: '本地端口',
-    key: 'runningPort',
-    minWidth: 80,
-    resizable: true,
-  }, {
-    title: '最后请求时间',
-    key: 'lastRequestTime',
-    minWidth: 150,
-    resizable: true,
-  }, {
-    title: '状态',
-    key: 'state',
-    minWidth: 60,
-    resizable: true,
-  },
-  {
-    title: '操作',
-    key: 'actions',
-    minWidth: 60,
-    maxWidth: 150,
-    align: 'right',
-    fixed: 'right',
-  },
-])
 const mappingColumns: SuperTableColumn<ListConnectionMappingResponse> = reactive([
   {
     title: '主键',

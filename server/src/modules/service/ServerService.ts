@@ -1,7 +1,11 @@
 import {getData, saveData} from "@/utils/Store";
 import StateSyncManager from "@/StateSyncManager";
-import {type ByIdRequest, type ServerConfig} from "@mellifera/common/entity";
-import {networkType, runState} from "@mellifera/common/constant";
+import {
+    type ByIdRequest, type ChannelCloseByPageRequest,
+    ChannelCloseByPageDefinition,
+    type ServerConfig, OpenChannelDefinition, type OpenChannelRequest
+} from "@mellifera/common/entity";
+import {networkType, runState, ALL_CLIENT_CHANNEL, ALL_CHANNEL, CHECKED_CHANNEL} from "@mellifera/common/constant";
 import {ResultApiException} from "@mellifera/common/CustomException";
 import manager from "@/network/GlobalNetworkManager";
 import {
@@ -206,13 +210,34 @@ export class ServerService {
             await manager.disconnectCommand(item);
         }
     }
-    findClientIdByToken = (token: any) => {
-        /*const item = this.server?.findByToken(token)?.peer;
-        if (!item) {
-            throw new ResultApiException(NOT_CONNECTED);
+    closeChannel = async (request: ChannelCloseByPageRequest) => {
+        const d = ChannelCloseByPageDefinition.parse(request);
+        const tasks: Promise<void>[] = [];
+        switch (d.type) {
+            case ALL_CHANNEL:
+                for (const [key, line] of manager.dataMap) {
+                    for (const item of line) {
+                        tasks.push(manager.disconnectData(key, item.variable?.channelId));
+                    }
+                }
+                break;
+            case ALL_CLIENT_CHANNEL:
+                for (const item of manager.dataMap.get(d.clientId) ?? []) {
+                    tasks.push(manager.disconnectData(d.clientId, item.variable?.channelId));
+                }
+                break;
+            case CHECKED_CHANNEL:
+                tasks.push(manager.disconnectData(d.clientId, d.channelId));
+                break;
         }
-        return item.getContext().clientId;*/
-        return token.length;
+        await Promise.all(tasks);
+    }
+    openChannel = async (request: OpenChannelRequest) => {
+        const {id,type} = OpenChannelDefinition.parse(request);
+        if (!manager.commandMap.get(id)){
+            return;
+        }
+        await mapPortServiceManager.createDataConnectInternal(manager.commandMap.get(id)!, type, true);
     }
 }
 

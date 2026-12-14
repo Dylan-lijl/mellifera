@@ -97,7 +97,11 @@ function serverLifecycleDisconnection(data: typeof NetworkEvent.server.lifecycle
     const server = StateSyncManager.getState().server;
     server.unauthorized.delete(data.contextId);
     if (data.variable?.id) {
-        server.authorized.delete(data.variable.id);
+        if (data.variable.role === connectionType.controller.value) {
+            server.authorized.delete(data.variable.id);
+        } else if (data.variable.role === connectionType.data.value && data.variable.channelId!) {
+            server.authorized.get(data.variable.id)?.channels.delete(data.variable.channelId);
+        }
     }
 }
 
@@ -140,10 +144,15 @@ function serverLifecycleResolve(
         }
 
         const item = server.unauthorized.get(context.contextId);
-        let channelData = connectionRunData.channels.get(context.contextId);
-
-        if (!channelData) {
+        const key = context.variable!.channelId!;
+        let channelData = connectionRunData.channels.get(key);
+        if (channelData) {
+            channelData.lastRequestTime = Date.now();
+            channelData.remoteAddress = context.getRemoteAddress();
+            channelData.state = runState.running.value;
+        } else {
             channelData = {
+                channelId: key,
                 contextId: context.contextId,
                 id,
                 type: context.type,
@@ -152,12 +161,7 @@ function serverLifecycleResolve(
                 createTime: item?.createTime ?? Date.now(),
                 remoteAddress: context.getRemoteAddress()
             };
-
-            connectionRunData.channels.set(context.contextId, channelData);
-        } else {
-            channelData.lastRequestTime = Date.now();
-            channelData.remoteAddress = context.getRemoteAddress();
-            channelData.state = runState.running.value;
+            connectionRunData.channels.set(key, channelData);
         }
         server.unauthorized.delete(context.contextId);
     } else {
@@ -267,14 +271,75 @@ function clientDisconnectError(data: typeof NetworkEvent.client.disconnect.error
     resetDetail(item).error.message = getErrorMessage(data.info);
 }
 
+function clientChannelCreating(data: typeof NetworkEvent.client.channel.creating.__payload) {
+    if (!data) {
+        return;
+    }
+    const connection = StateSyncManager.getState().connection.details.get(data.connectionId);
+    if (!connection) {
+        return;
+    }
+
+    connection.channels.delete(data.channelId);
+    connection.channels.set(data.channelId, {
+        id: data.connectionId,
+        channelId: data.channelId,
+        localAddress: {
+            host: '',
+            port: -1
+        },
+        type: data.type,
+        state: runState.starting.value,
+        createTime: Date.now(),
+        lastRequestTime: null,
+    });
+}
+
+function clientChannelPassed(data: typeof NetworkEvent.client.channel.passed.__payload) {
+    if (!data) {
+        return;
+    }
+    const connection = StateSyncManager.getState().connection.details.get(data.connectionId);
+    if (!connection) {
+        return;
+    }
+    const channel = connection.channels.get(data.channelId);
+    if (!channel) {
+        return;
+    }
+    channel.state = runState.running.value;
+    channel.lastRequestTime = Date.now();
+    channel.localAddress = {host: data.host, port: data.port}
+}
+
+function clientChannelDisconnecting(data: typeof NetworkEvent.client.channel.disconnecting.__payload) {
+    if (!data) {
+        return;
+    }
+    const channel = StateSyncManager.getState().connection.details.get(data.connectionId)?.channels?.get(data.channelId);
+    if (channel) {
+        channel.state = runState.stopping.value;
+    }
+}
+
+function clientChannelDisconnected(data: typeof NetworkEvent.client.channel.disconnecting.__payload) {
+    if (!data) {
+        return;
+    }
+    StateSyncManager.getState().connection.details.get(data.connectionId)?.channels?.delete(data.channelId);
+}
+
 async function refreshRuntime(connected: Map<number, ServerMappingRunData>, context?: NetworkServerContext) {
     if (context) {
         await controller.client.command(context).connection
-            .updateMappingRuntimeData([...connected.values()].map(({id, runningPort, state}) => ({
-                id,
-                runningPort,
-                state
-            })));
+            .updateMappingRuntimeData([...connected.values()]
+                .map(({id, runningPort, state, createTime, refreshTime}) => ({
+                    id,
+                    runningPort,
+                    state,
+                    createTime,
+                    refreshTime
+                })));
     }
 }
 
@@ -357,12 +422,15 @@ async function serverMappingListenOver(data: typeof NetworkEvent.server.mapping.
     //通知客户端
     await refreshRuntime(item.connected, GlobalNetworkManager.commandMap.get(data.clientId))
 }
+
 async function serverMappingSessionOpen(data: typeof NetworkEvent.server.mapping.session.open.__payload) {
     logger.info(data)
 }
+
 async function serverMappingSessionClose(data: typeof NetworkEvent.server.mapping.session.close.__payload) {
     logger.info(data)
 }
+
 function registerListener() {
     eventManager.on(NetworkEvent.server.start.running, () => void (StateSyncManager.getState().server.state = runState.starting.value))
     eventManager.on(NetworkEvent.server.start.success, serverStartSuccess)
@@ -397,6 +465,10 @@ function registerListener() {
     eventManager.on(NetworkEvent.client.disconnect.running, clientDisconnectRunning)
     eventManager.on(NetworkEvent.client.disconnect.success, clientDisconnectSuccess)
     eventManager.on(NetworkEvent.client.disconnect.error, clientDisconnectError)
+    eventManager.on(NetworkEvent.client.channel.creating, clientChannelCreating)
+    eventManager.on(NetworkEvent.client.channel.passed, clientChannelPassed)
+    eventManager.on(NetworkEvent.client.channel.disconnecting, clientChannelDisconnecting)
+    eventManager.on(NetworkEvent.client.channel.disconnected, clientChannelDisconnected)
 }
 
 export async function exit() {

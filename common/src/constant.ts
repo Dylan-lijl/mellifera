@@ -109,7 +109,9 @@ export const unauthorized = {
 } as const
 export const unauthorizedOptions = Object.values(unauthorized);
 export type UnauthorizedType = typeof unauthorizedOptions[number]["value"];
-
+export const ALL_CHANNEL = 1;
+export const ALL_CLIENT_CHANNEL = 2;
+export const CHECKED_CHANNEL = 3;
 //==================================================================
 export const updateLogs = [{
     createTime: new Date(1791710263046),

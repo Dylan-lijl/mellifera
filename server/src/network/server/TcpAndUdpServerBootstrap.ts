@@ -25,6 +25,7 @@ import {packageProtocol} from "@mellifera/common/constant";
 import {controller} from "@/modules/service/controllers";
 import eventManager, {NetworkEvent} from "@/utils/EventManager";
 import {IdGenerator} from "@mellifera/common/util";
+import manager from "@/network/GlobalNetworkManager";
 
 
 // ============================================================
@@ -154,7 +155,6 @@ export class TcpAndUdpServerBootstrap {
 
     private port = 0
     private readonly clients = new Set<Socket>()
-    private readonly addressMap = new Map<string, NetworkServerContext>();
     // ========================================================
     // Listen
     // ========================================================
@@ -369,9 +369,9 @@ export class TcpAndUdpServerBootstrap {
         socket.on('message', (message, remoteInfo) => {
             const {address, port} = remoteInfo;
             const key = address + ":" + port;
-            let context = this.addressMap.get(key) as NetworkServerContext;
+            let context = manager.addressMap.get(key) as NetworkServerContext;
             if (!context) {
-                context = this.addressMap.set(key, {
+                context = manager.addressMap.set(key, {
                     contextId: contextIdGenerator.next(),
                     getEndpoint: () => ({
                         type: packageProtocol.datagram.value,
@@ -419,7 +419,7 @@ export class TcpAndUdpServerBootstrap {
         })
 
         socket.once('close', () => {
-            this.addressMap.forEach(v => {
+            manager.addressMap.forEach(v => {
                 v.available = false;
             })
         })

@@ -34,7 +34,7 @@ export const UserController = defineController("user",
                         const u = new DataUserController();
                         u.setContext(this.context);
                         await u.auth(request)
-                    }catch (e){
+                    } catch (e) {
                         //noting to do
                     }
                     return
@@ -64,7 +64,12 @@ export const UserController = defineController("user",
                 })();
                 const now = Date.now();
                 //更新上下文信息
-                this.context.variable = {token: client.token, id: client.id, lastRequestTime: now};
+                this.context.variable = {
+                    token: client.token,
+                    id: client.id,
+                    lastRequestTime: now,
+                    role: connectionType.controller.value,
+                };
                 this.context.available = true;
                 //添加状态
                 await eventManager.emit(NetworkEvent.server.lifecycle.resolve, {

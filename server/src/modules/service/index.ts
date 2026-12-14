@@ -53,5 +53,7 @@ export default defineApiHandler(ServiceApiDefinition, {
         start: ServerService.start,
         stop: ServerService.stop,
         disconnect: ServerService.disconnect,
+        closeChannel: ServerService.closeChannel,
+        openChannel: ServerService.openChannel,
     }
 })

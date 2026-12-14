@@ -1,7 +1,7 @@
 import type {Socket} from "node:net";
 import dgram from "node:dgram";
 import type {Result} from "@mellifera/common/Result";
-import {packageProtocol, type PackageProtocolType} from "@mellifera/common/constant";
+import {type ConnectionTypeType, packageProtocol, type PackageProtocolType} from "@mellifera/common/constant";
 import type {TcpAndUdpBootstrap} from "@/network/client/TcpAndUdpBootstrap";
 import type {RpcDispatcher, RpcProxy} from "@/network/RpcDispatcher";
 
@@ -25,6 +25,7 @@ export interface ContextVariable {
     channelId?: number,
     lastRequestTime: number,
     scheduledTaskId?: NodeJS.Timeout,
+    role: ConnectionTypeType
 }
 
 export interface NetworkContext {
@@ -35,7 +36,7 @@ export interface NetworkContext {
     dispatcher: RpcDispatcher,
     rpcMap: Map<string, RpcProxy<unknown>>,
     variable?: ContextVariable,
-    type: PackageProtocolType
+    type: PackageProtocolType,
 }
 
 export interface NetworkServerContext extends NetworkContext {

@@ -342,16 +342,8 @@ class MapPortServiceManager {
         ) {
             throw new Error(`数据连接身份不匹配: channelId=${channelId}`);
         }
-
-        const dataArr = globalNetworkManager.dataMap.get(clientId) ?? [];
-
-        if (!dataArr.includes(context)) {
-            dataArr.push(context);
-            globalNetworkManager.dataMap.set(clientId, dataArr);
-        }
-
-        context.available = true;
-
+        const checked = globalNetworkManager.dataMap.get(clientId)?.find(item => item.variable?.channelId === channelId);
+        checkEmptyById(checked);
         this.pendingDataConnectMap.delete(channelId);
         clearTimeout(pending.timer);
         const poolKey = this.getPendingKey(
@@ -507,8 +499,8 @@ class MapPortServiceManager {
                     });
                 })
             });
-            await eventManager.emit(NetworkEvent.server.mapping.session.open,{
-                mappingId,channelId,sessionId
+            await eventManager.emit(NetworkEvent.server.mapping.session.open, {
+                mappingId, channelId, sessionId
             })
             socket.on('data', chunk => {
                 chunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
@@ -612,8 +604,8 @@ class MapPortServiceManager {
                 };
                 this.sessionMap.set(sessionId, session);
                 this.udpAddressMap.set(key, sessionId);
-                await eventManager.emit(NetworkEvent.server.mapping.session.open,{
-                    mappingId,channelId,sessionId
+                await eventManager.emit(NetworkEvent.server.mapping.session.open, {
+                    mappingId, channelId, sessionId
                 })
             } else {
                 // 旧 Session 的 Channel 如果已经断开，清理后重新创建。
@@ -644,8 +636,8 @@ class MapPortServiceManager {
                     };
                     this.sessionMap.set(sessionId, session);
                     this.udpAddressMap.set(key, sessionId);
-                    await eventManager.emit(NetworkEvent.server.mapping.session.open,{
-                        mappingId,channelId,sessionId
+                    await eventManager.emit(NetworkEvent.server.mapping.session.open, {
+                        mappingId, channelId, sessionId
                     })
                 }
             }
@@ -804,7 +796,7 @@ class MapPortServiceManager {
             const address = runtime.server.address();
 
             if (!address || typeof address === 'string') {
-                await this.closeRuntime(runtime.server,item.id);
+                await this.closeRuntime(runtime.server, item.id);
                 throw new Error('Unable to get listener address');
             }
 
@@ -814,7 +806,7 @@ class MapPortServiceManager {
             let line = this.map.get(actualPort);
 
             if (line?.[slot]) {
-                await this.closeRuntime(runtime.server,item.id);
+                await this.closeRuntime(runtime.server, item.id);
 
                 throw new Error(
                     `${slot.toUpperCase()} port already registered: ${actualPort}`
@@ -1133,7 +1125,7 @@ class MapPortServiceManager {
             // 先关闭这个映射的所有活动 Session
             await this.closeSessionsByMappingId(runtime.id);
             // 再关闭监听服务
-            await this.closeRuntime(runtime.server,runtime.id);
+            await this.closeRuntime(runtime.server, runtime.id);
         } catch (e) {
             logger.warn(e);
         }

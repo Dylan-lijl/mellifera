@@ -3,16 +3,21 @@ import {logger} from "@/utils";
 import MapPortServiceManager from "@/network/MapPortServiceManager";
 import {packageProtocol} from "@mellifera/common/constant";
 import {controller} from "@/modules/service/controllers";
+import eventManager, {NetworkEvent} from "@/utils/EventManager";
 
 export class GlobalNetworkManager {
     commandMap = new Map<number, NetworkServerContext>()
     dataMap = new Map<number, NetworkServerContext[]>()
-
-    async disconnectCommand(command: NetworkServerContext) {
-        const clientId = command.variable?.id;
+    addressMap = new Map<string, NetworkServerContext>();
+    async disconnectCommand(command: NetworkServerContext | number | undefined) {
+        const context = typeof command === 'number' ? this.commandMap.get(command) : command;
+        if (!context) {
+            return;
+        }
+        const clientId = context.variable?.id;
         if (clientId === undefined) {
-            command.available = false;
-            this.shutdown(command.getEndpoint());
+            context.available = false;
+            this.shutdown(context.getEndpoint());
             return;
         }
         // 2. 删除数据连接映射
@@ -30,10 +35,10 @@ export class GlobalNetworkManager {
             }
         }
         // 4. 关闭命令连接
-        command.available = false;
+        context.available = false;
         //发送断开连接事件
-        controller.client.command(command).connection.disconnect();
-        this.shutdown(command.getEndpoint());
+        controller.client.command(context).connection.disconnect();
+        this.shutdown(context.getEndpoint());
         // 5. 查找需要关闭的端口映射
         const mappingIds = new Set<number>();
         for (const mapping of MapPortServiceManager.map.values()) {
@@ -61,35 +66,46 @@ export class GlobalNetworkManager {
         }
     }
 
-    async disconnectData(command: NetworkServerContext, data: NetworkServerContext) {
-        const clientId = command.variable?.id;
+    async disconnectData(command: NetworkServerContext | number | undefined, data: NetworkServerContext | number | undefined) {
+        const commandContext = typeof command === 'number' ? this.commandMap.get(command) : command;
+        if (!commandContext) {
+            return;
+        }
+        const clientId = commandContext.variable?.id;
         if (clientId === undefined) {
-            await this.disconnectCommand(command);
+            commandContext.available = false;
+            this.shutdown(commandContext.getEndpoint());
             return;
         }
-        const dataList = this.dataMap.get(clientId);
-        // 3. 关闭关联的数据连接
-        if (!dataList || dataList.length === 0) {
+        let dataInfo = null as unknown as { index: number, context: NetworkServerContext };
+        const isNumber = typeof data === 'number';
+        this.dataMap.get(clientId)?.forEach((line, index) => {
+            if ((isNumber && line.variable?.channelId === data) || (!isNumber && line.variable?.channelId === data?.variable?.channelId)) {
+                dataInfo = {index, context: line};
+            }
+        })
+        if (!dataInfo) {
             return;
         }
-        //找到对应索引数据项删除
-        const index = dataList.findIndex(item => item.variable?.channelId === data.variable?.channelId);
-        if (index !== -1) {
+        if (dataInfo.index < 0) {
             //删除
-            dataList.splice(index, 1);
+            this.dataMap.get(clientId)?.splice(dataInfo.index, 1);
             return;
         }
-        data.available = false;
+        dataInfo.context.available = false;
         //通知客户端关闭
-        await controller.client.command(command).connection.disconnectData({id:data.variable?.channelId!})
-        if(data.type===packageProtocol.datagram.value){
-            //todo
-        }else{
-            this.shutdown(data.getEndpoint());
+        await controller.client.command(commandContext).connection.disconnectData({id: dataInfo.context.variable?.channelId!})
+        if (dataInfo.context.type === packageProtocol.datagram.value) {
+            //移除映射信息
+            const {host,port} = dataInfo.context.getRemoteAddress();
+            this.addressMap.delete(host+":"+port);
+            await eventManager.emit(NetworkEvent.server.lifecycle.disconnect, dataInfo.context);
+        } else {
+            this.shutdown(dataInfo.context.getEndpoint());
         }
         //关闭定时任务
-        if (data.variable?.scheduledTaskId) {
-            clearInterval(data.variable?.scheduledTaskId);
+        if (dataInfo.context.variable?.scheduledTaskId) {
+            clearInterval(dataInfo.context.variable?.scheduledTaskId);
         }
     }
 

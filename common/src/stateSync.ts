@@ -58,7 +58,7 @@ export interface UnauthorizedConnectionRunData {
  * 数据连接信息
  */
 export interface ChannelRunData {
-    contextId: number,
+    channelId: number,
     id: number
     type: PackageProtocolType
     state: RunStateType
@@ -75,6 +75,7 @@ export interface ServerMappingRunData extends MappingRunData {
 export interface ServerChannelRunData extends ChannelRunData {
     //socket远程地址
     remoteAddress: AddressInfo
+    contextId: number
 }
 
 export interface ServerConnectionRunData extends ConnectionRunData {

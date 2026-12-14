@@ -31,14 +31,29 @@ export class Other {
         }
     }
 
-    async disconnectData(connectId: number, channelId: number): Promise<void> {
-        const runData = StateSyncManager.getState().connection.details.get(connectId);
+    async disconnectData(connectionId: number, channelId: number): Promise<void> {
+        const runData = StateSyncManager.getState().connection.details.get(connectionId);
+        const channelIds = channelId === 0 ? [...runData?.channels?.keys() ?? []] : [channelId];
         if (runData) {
-            runData.channels.delete(channelId);
+            channelIds.forEach((c) => {
+                runData.channels.delete(c);
+            })
         }
-        const context = this.connected.get(connectId);
+        const context = this.connected.get(connectionId);
         if (context) {
-            await context.bootstrap.closeData(channelId);
+            const tasks: Promise<void>[] = [];
+            for (const c of channelIds) {
+                tasks.push((async () => {
+                    await eventManager.emit(NetworkEvent.client.channel.disconnecting, {connectionId, channelId: c})
+                    try {
+                        //先发送数据 这里需要通知关闭数据 todo
+                        await context.bootstrap.closeData(c);
+                    } finally {
+                        await eventManager.emit(NetworkEvent.client.channel.disconnected, {channelId: c, connectionId})
+                    }
+                })())
+            }
+            await Promise.all(tasks)
         }
     }
 
@@ -67,11 +82,12 @@ export class Other {
             id: number;
             runningPort: number;
             state: RunStateType;
+            createTime: number;
+            refreshTime: number | null;
         }[] = [];
         for (const item of items) {
             const runningPort = item.port ?? -1;
-
-            map.set(item.id, {
+            const r = {
                 contextId: context?.contextId ?? -1,
                 id: item.id,
                 clientId,
@@ -79,12 +95,14 @@ export class Other {
                 state: item.state,
                 createTime: Date.now(),
                 refreshTime: null
-            });
-
+            }
+            map.set(item.id, r);
             mappingRuntimeData.push({
                 id: item.id,
                 runningPort,
                 state: item.state,
+                createTime: r.createTime,
+                refreshTime: r.refreshTime
             });
         }
         runtimeData.connected = map;

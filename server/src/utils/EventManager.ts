@@ -1,4 +1,4 @@
-import type {ConnectionTypeType, packageProtocol, RunStateType} from "@mellifera/common/constant";
+import type {ConnectionTypeType, packageProtocol, PackageProtocolType, RunStateType} from "@mellifera/common/constant";
 import dgram from "node:dgram";
 import net from "node:net";
 import type {ProtocolFrame} from "@/utils/network";
@@ -68,9 +68,9 @@ export const NetworkEvent = {
                 }>(),
             },
             close: defineEvent<{ mappingId: number, error?: any }>(),
-            session:{
-                open: defineEvent<{ sessionId: number, error?: any,mappingId:number,channelId:number}>(),
-                close: defineEvent<{ sessionId: number, error?: any,mappingId:number,channelId:number}>(),
+            session: {
+                open: defineEvent<{ sessionId: number, error?: any, mappingId: number, channelId: number }>(),
+                close: defineEvent<{ sessionId: number, error?: any, mappingId: number, channelId: number }>(),
             },
             replyError: defineEvent<{
                 info: any,
@@ -82,7 +82,7 @@ export const NetworkEvent = {
                     type: typeof packageProtocol.datagram.value;
                     socket: dgram.Socket
                 },
-                payload:Buffer
+                payload: Buffer
             }>(),
         }
     },
@@ -96,6 +96,12 @@ export const NetworkEvent = {
             running: defineEvent<ByIdRequest>(),
             success: defineEvent<ByIdRequest>(),
             error: defineEvent<{ info: any } & ByIdRequest>(),
+        },
+        channel: {
+            creating: defineEvent<{ channelId: number, connectionId: number,type:PackageProtocolType }>(),
+            passed: defineEvent<{ channelId: number, connectionId: number,host:string,port:number }>(),
+            disconnecting: defineEvent<{ channelId: number, connectionId: number }>(),
+            disconnected: defineEvent<{ channelId: number, connectionId: number }>(),
         }
     }
 } as const;

@@ -6,12 +6,13 @@ import {ConnectionMappingEntity} from "@/db/ConnectionMappingEntity";
 import type {ClientMappingRunData} from "@mellifera/common/stateSync";
 import {
     connectionType,
-    type PackageProtocolType, runState,
+    type PackageProtocolType,
     type RunStateType,
 } from "@mellifera/common/constant";
 import {removeTargetConnection} from "@/network/MapConnectionManager";
 import {ByIdDefinition, type ByIdRequest} from "@mellifera/common/entity";
 import {controller} from "@/modules/service/controllers";
+import eventManager, {NetworkEvent} from "@/utils/EventManager";
 
 export const ConnectionController = defineController("connection",
     class ConnectionController implements ContextAware<NetworkClientContext> {
@@ -30,18 +31,25 @@ export const ConnectionController = defineController("connection",
                 error: [] as number[],
                 success: [] as number[],
             }
-            const tasks:Promise<void>[] = []
+            const tasks: Promise<void>[] = []
             for (const {type, channelId} of request.items) {
+                await eventManager.emit(NetworkEvent.client.channel.creating, {
+                    channelId,
+                    connectionId: this.context.variable?.id!,
+                    type
+                });
                 const channel = await this.context.bootstrap.connectData(channelId, type);
                 if (!channel) {
                     result.error.push(channelId)
                     continue
                 }
+                //认证是异步的 这里还需要解决数据报丢包重发
                 tasks.push(controller.server.data(channel.context).user.auth({
-                    token: this.context.variable!.token,
-                    type: connectionType.data.value,
-                    channelId
-                }))
+                        token: this.context.variable!.token,
+                        type: connectionType.data.value,
+                        channelId
+                    })
+                )
             }
             await Promise.all(tasks);
             return result;
@@ -64,7 +72,13 @@ export const ConnectionController = defineController("connection",
         }
 
         @RpcMethod()
-        async updateMappingRuntimeData(request: { id: number; runningPort: number, state: RunStateType }[]) {
+        async updateMappingRuntimeData(request: {
+            id: number;
+            runningPort: number,
+            state: RunStateType,
+            createTime: number,
+            refreshTime: number | null
+        }[]) {
             const clientId = this.context.variable?.id;
 
             if (clientId === undefined) {
@@ -104,7 +118,9 @@ export const ConnectionController = defineController("connection",
                     state: line.state,
                     runningPort: line.runningPort,
                     connectionId: item.id,
-                    startTime: new Date().getTime(),
+                    createTime: line.createTime,
+                    refreshTime: line.refreshTime,
+                    contextId: -1
                 });
             }
             item.connected = result;
@@ -116,10 +132,10 @@ export const ConnectionController = defineController("connection",
                 return
             }
             const variable = this.context.variable!;
-            request.channelId.forEach((channelId) => {
+            for (const channelId of request.channelId) {
                 let socketItem = this.context.bootstrap.dataSockets.get(channelId);
                 if (!socketItem) {
-                    return;
+                    continue;
                 }
                 socketItem.context.available = true;
                 socketItem.context.variable = {
@@ -127,19 +143,13 @@ export const ConnectionController = defineController("connection",
                     token: variable.token,
                     channelId,
                     lastRequestTime: new Date().getTime(),
+                    role: connectionType.data.value,
                 };
-
-                const channels = StateSyncManager.getState().connection.details.get(variable.id)?.channels;
-                if (channels) {
-                    channels.set(channelId, {
-                        id: channelId,
-                        runningPort: socketItem.context.getLocalAddress().port,
-                        type: socketItem.context.type,
-                        state: runState.running.value,
-                        lastRequestTime: Date.now(),
-                    });
-                }
-            })
+                await eventManager.emit(NetworkEvent.client.channel.passed, {
+                    channelId,
+                    connectionId: variable.id, ...socketItem.context.getLocalAddress()
+                });
+            }
         }
 
         @RpcMethod({ack: false})
