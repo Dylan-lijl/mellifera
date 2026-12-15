@@ -36,7 +36,7 @@ export function createSyncState(): StateData {
             state: runState.idle.value,
             addresses: [],
             error: null,
-            unauthorized:new Map(),
+            unauthorized: new Map(),
             authorized: new Map(),
         },
         connection: {
@@ -53,6 +53,8 @@ export function createMapping(): CreateMappingRequest {
         enabled: true,
         protocol: transportProtocol.tcp.value,
         reliable: false,
+        connectOnAccept: true,
+        idleTimeout: 0,
         targetHost: "127.0.0.1",
         targetPort: 80,
         disabledPorts: '',

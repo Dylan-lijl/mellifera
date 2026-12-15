@@ -6,13 +6,15 @@ import {ConnectionMappingEntity} from "@/db/ConnectionMappingEntity";
 import type {ClientMappingRunData} from "@mellifera/common/stateSync";
 import {
     connectionType,
-    type PackageProtocolType,
+    type PackageProtocolType, runState,
     type RunStateType,
 } from "@mellifera/common/constant";
-import {removeTargetConnection} from "@/network/MapConnectionManager";
+import {getTargetConnection, removeTargetConnection} from "@/network/MapConnectionManager";
 import {ByIdDefinition, type ByIdRequest} from "@mellifera/common/entity";
 import {controller} from "@/modules/service/controllers";
 import eventManager, {NetworkEvent} from "@/utils/EventManager";
+import {checkEmptyById, checkException} from "@mellifera/common";
+import {SYSTEM_ERROR} from "@mellifera/common/ResultCode";
 
 export const ConnectionController = defineController("connection",
     class ConnectionController implements ContextAware<NetworkClientContext> {
@@ -68,7 +70,7 @@ export const ConnectionController = defineController("connection",
             if (!this.context.variable?.id) {
                 return;
             }
-            await other.disconnectData(this.context.variable.id, channelId,false)
+            await other.disconnectData(this.context.variable.id, channelId, false)
         }
 
         @RpcMethod()
@@ -158,5 +160,28 @@ export const ConnectionController = defineController("connection",
             sessionId: number
         }) {
             await removeTargetConnection(request.mappingId, request.sessionId);
+        }
+
+        @RpcMethod()
+        async preConnect(request: { channelId: number, mappingId: number, sessionId: number }) {
+            //根据channelId找到对应管道
+            const dataContext = this.context.bootstrap.dataSockets.get(request.channelId)?.context;
+            if (!dataContext) {
+                return;
+            }
+            checkEmptyById(dataContext.variable?.id);
+            const connectionRunData = StateSyncManager.getState().connection.details.get(dataContext.variable.id);
+            checkEmptyById(connectionRunData)
+            checkException(connectionRunData.state !== runState.running.value, SYSTEM_ERROR)
+            const mappingItem = [...connectionRunData.connected.values()]
+                .find(item => item.remoteId === request.mappingId && item.state === runState.running.value);
+            checkEmptyById(mappingItem)
+            //建立连接存入缓存
+            try {
+                await getTargetConnection(mappingItem.id, request.sessionId, dataContext);
+            } catch (error) {
+                await controller.server.command(this.context)
+                    .mapping.closeSession({id: request.sessionId});
+            }
         }
     });

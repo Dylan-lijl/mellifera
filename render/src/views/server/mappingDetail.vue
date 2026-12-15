@@ -16,7 +16,7 @@ import type {
 } from '@mellifera/common/entity'
 import {useStore} from "@/store";
 import {createMapping} from '@mellifera/common/factory';
-import {transportProtocolOptions} from "@mellifera/common/constant";
+import {transportProtocol, transportProtocolOptions} from "@mellifera/common/constant";
 import {extractErrorMessage} from "@/util";
 
 const props = defineProps<{
@@ -24,7 +24,7 @@ const props = defineProps<{
   data: T extends false ? ListMappingResponse | null : ListConnectionMappingResponse | null
   clientId: T extends false ? number | null : number
 }>()
-
+const showMore = ref(false);
 const emit = defineEmits<{
   success: [payload: T extends false ? ListMappingResponse | null : ListConnectionMappingResponse | null]
   error: [any]
@@ -249,7 +249,7 @@ function validateDisabledPorts(value: string): string | undefined {
         />
       </NFormItem>
 
-      <NFormItem path="token" :show-require-mark="true">
+      <NFormItem path="protocol" :show-require-mark="true">
         <template #label>
           传输协议
           <FormHelp content="转发对应传输协议数据"/>
@@ -319,7 +319,34 @@ function validateDisabledPorts(value: string): string | undefined {
         </template>
         <NSwitch v-model:value="form.enabled"/>
       </NFormItem>
-
+      <div style="text-align: right;margin-block-end: 10px">
+        <n-button :type="showMore?'success':'info'" quaternary @click="showMore = !showMore">高级设置</n-button>
+      </div>
+      <template v-if="showMore">
+        <NFormItem path="connectOnAccept" v-show="form.protocol===transportProtocol.tcp.value">
+          <template #label>
+            预连接
+            <FormHelp>
+              <div :style="{color:form.connectOnAccept?'unset':'orange'}">关闭：收到访问端传输数据后，才连接目标服务。
+              </div>
+              <div :style="{color:form.connectOnAccept?'orange':'unset'}">开启：访问端建立连接时，立即预先连接目标服务。
+              </div>
+            </FormHelp>
+          </template>
+          <NSwitch v-model:value="form.connectOnAccept"/>
+        </NFormItem>
+        <NFormItem path="reliable" v-show="form.protocol===transportProtocol.udp.value">
+          <template #label>
+            可靠性
+            <FormHelp>
+              <div :style="{color:form.reliable?'unset':'orange'}">关闭：包使用数据包传输。</div>
+              <div :style="{color:form.reliable?'orange':'unset'}">开启：包使用数据流传输。
+              </div>
+            </FormHelp>
+          </template>
+          <NSwitch v-model:value="form.reliable"/>
+        </NFormItem>
+      </template>
       <NSpace justify="end">
         <NButton :disabled="submitting" @click="close">
           取消

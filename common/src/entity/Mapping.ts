@@ -18,6 +18,8 @@ export const MappingDefinition = z.object({
     targetPort: z.number().int().min(1).max(65535).describe("目标端口"),
     enabled: z.boolean().describe("是否启用"),
     reliable: z.boolean().describe("是否可靠传输"),
+    connectOnAccept: z.boolean().describe("是否接受连接时建立连接"),
+    idleTimeout: z.int().describe("空闲超时时间"),
     description: z.string().nullable().default(null).describe("描述"),
     disabledPorts: z.string().nullable().describe("这部分端口不能作为动态分配时端口"),
     other: z.string().nullable().default(null).describe("其他配置JSON"),
@@ -72,6 +74,7 @@ export const ListMappingRequestDefinition = SearchAndPageDefinition.extend({
 
 export interface ListMappingRequest extends z.input<typeof ListMappingRequestDefinition> {
 }
+
 export const ListAllMappingRequestDefinition = z.object({
     id: z.int().positive().nullish(),
     enabled: z.boolean().nullish(),

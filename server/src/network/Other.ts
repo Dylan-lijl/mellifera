@@ -1,9 +1,9 @@
 import StateSyncManager from "@/StateSyncManager";
-import {runState, type RunStateType} from "@mellifera/common/constant";
+import {runState, type RunStateType, transportProtocol} from "@mellifera/common/constant";
 import {TcpAndUdpBootstrap} from "@/network/client/TcpAndUdpBootstrap";
 import type {NetworkServerContext} from "@/types/network";
 import type {ServerMappingRunData} from "@mellifera/common/stateSync";
-import mapPortServiceManager from "@/network/MapPortServiceManager";
+import mapPortServiceManager, {type ListenerConfig} from "@/network/MapPortServiceManager";
 import {MappingEntity} from "@/db/MappingEntity";
 import GlobalNetworkManager from "@/network/GlobalNetworkManager";
 import {checkEmptyById} from "@mellifera/common";
@@ -49,7 +49,7 @@ export class Other {
                     try {
                         if (push) {
                             try {
-                                await controller.server.command(context.bootstrap.cmdStream?.context!).common.disconnectionData({channelId:c});
+                                await controller.server.command(context.bootstrap.cmdStream?.context!).common.disconnectionData({channelId: c});
                             } catch (e) {
                                 logger.warn(e);
                             }
@@ -147,13 +147,31 @@ export class Other {
                     return
                 }
                 try {
-                    result.push(await mapPortServiceManager.addListener({
-                        type: line.protocol,
-                        id: line.id,
-                        clientId: line.clientId,
-                        skipPorts: line.disabledPorts,
-                        port: line.listenPort
-                    }));
+                    let param: ListenerConfig;
+                    if (line.protocol === transportProtocol.tcp.value) {
+                        param = {
+                            type: transportProtocol.tcp.value,
+                            id: line.id,
+                            clientId: line.clientId,
+                            skipPorts: line.disabledPorts,
+                            port: line.listenPort,
+                            idleTimeout: line.idleTimeout,
+                            connectOnAccept: line.connectOnAccept
+                        };
+                    } else if (line.protocol === transportProtocol.udp.value) {
+                        param = {
+                            type: transportProtocol.udp.value,
+                            id: line.id,
+                            clientId: line.clientId,
+                            skipPorts: line.disabledPorts,
+                            port: line.listenPort,
+                            idleTimeout: line.idleTimeout,
+                            reliable: line.reliable
+                        };
+                    } else {
+                        continue;
+                    }
+                    result.push(await mapPortServiceManager.addListener(param));
                 } catch (e: any) {
                     error.set(line.id, e);
                 }

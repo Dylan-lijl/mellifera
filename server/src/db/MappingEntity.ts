@@ -24,6 +24,8 @@ export class MappingEntity extends Model<
     declare targetPort: MappingModel['targetPort']
     declare enabled: CreationOptional<MappingModel['enabled']>
     declare reliable: CreationOptional<MappingModel['reliable']>
+    declare connectOnAccept: MappingModel['connectOnAccept']
+    declare idleTimeout: MappingModel['idleTimeout']
     declare description: MappingModel['description']
     declare disabledPorts: MappingModel['disabledPorts']
     declare other: CreationOptional<MappingModel['other']>
@@ -67,6 +69,10 @@ export function initDB(sequelize: Sequelize) {
                 type: DataTypes.INTEGER,
                 allowNull: false,
             },
+            idleTimeout: {
+                type: DataTypes.INTEGER,
+                allowNull: false,
+            },
             enabled: {
                 type: DataTypes.BOOLEAN,
                 allowNull: false,
@@ -89,6 +95,10 @@ export function initDB(sequelize: Sequelize) {
                 allowNull: false,
             },
             reliable: {
+                type: DataTypes.BOOLEAN,
+                allowNull: false,
+            },
+            connectOnAccept: {
                 type: DataTypes.BOOLEAN,
                 allowNull: false,
             },

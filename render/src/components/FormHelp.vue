@@ -28,7 +28,7 @@ defineSlots<{
           {{ title }}
         </slot>
       </div>
-      <div v-if="$slots.content || content" class="popover-description">
+      <div v-if="$slots.default || content" class="popover-description">
         <slot>
           {{ content }}
         </slot>

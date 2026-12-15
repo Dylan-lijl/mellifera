@@ -45,13 +45,24 @@ type RuntimeLine = {
     udp?: RuntimeData;
 };
 
-type ListenerConfig = {
+//定义协议配置
+type CommonListenerConfig = {
     port: number;
     type: TransportProtocolType;
     id: number;
     clientId: number;
     skipPorts?: string | null;
-};
+    idleTimeout: number;
+}
+type TcpListenerConfig = {
+    type: typeof transportProtocol.tcp.value,
+    connectOnAccept: boolean
+} & CommonListenerConfig
+type UdpListenerConfig = {
+    type: typeof transportProtocol.udp.value,
+    reliable: boolean,
+} & CommonListenerConfig
+export type ListenerConfig = TcpListenerConfig | UdpListenerConfig
 
 type PortRange = number | {
     min: number;
@@ -86,6 +97,8 @@ type RuntimeSession = {
     channelId: number;
     close: () => void;
     write: (data: Buffer) => Promise<void>;
+    scheduledId?: NodeJS.Timeout;
+    lastRefreshTime?: number;
 }
 
 class MapPortServiceManager {
@@ -454,10 +467,10 @@ class MapPortServiceManager {
      * TCP 新连接处理。
      */
     private async handleConnection(
-        clientId: number,
-        mappingId: number,
+        item: TcpListenerConfig,
         socket: Socket
     ): Promise<void> {
+        const {id: mappingId, clientId, idleTimeout} = item;
         let sessionId: number | undefined;
         try {
             const client = globalNetworkManager.commandMap.get(clientId);
@@ -474,7 +487,7 @@ class MapPortServiceManager {
                 return;
             }
             sessionId = sessionIdGenerator.next();
-            this.sessionMap.set(sessionId, {
+            const session = this.sessionMap.set(sessionId, {
                 mappingId,
                 clientId,
                 channelId,
@@ -488,22 +501,33 @@ class MapPortServiceManager {
                         reject(new Error('TCP socket is not writable'));
                         return;
                     }
-
                     socket.write(data, error => {
                         if (error) {
                             reject(error);
                             return;
                         }
-
                         resolve();
                     });
                 })
-            });
+            }).get(sessionId)!;
             await eventManager.emit(NetworkEvent.server.mapping.session.open, {
                 mappingId, channelId, sessionId
             })
             //这里需要预连接
+            if (item.connectOnAccept) {
+                await controller.client.command(client).connection.preConnect({channelId, mappingId, sessionId})
+            }
+            if (idleTimeout > 0) {
+                session.lastRefreshTime = Date.now();
+                //开启定时检测任务
+                session.scheduledId = setInterval(() => {
+                    if (session.lastRefreshTime && Date.now() - session.lastRefreshTime >= idleTimeout) {
+                        this.closeSession(sessionId!)
+                    }
+                }, idleTimeout / 2)
+            }
             socket.on('data', chunk => {
+                session.lastRefreshTime = Date.now();
                 chunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
                 void controller.client.data(checked).data.relay({
                     mappingId,
@@ -544,13 +568,8 @@ class MapPortServiceManager {
      * 同一个 mappingId + 远端地址只创建一个逻辑 Session。
      * 后续数据报复用这个 Session 固定绑定的 channelId。
      */
-    private async handleMessage(
-        clientId: number,
-        mappingId: number,
-        message: Buffer,
-        rinfo: RemoteInfo,
-        socket: DatagramSocket
-    ): Promise<void> {
+    private async handleMessage(item: UdpListenerConfig, message: Buffer, rinfo: RemoteInfo, socket: DatagramSocket): Promise<void> {
+        const {id: mappingId, clientId, idleTimeout} = item;
         const key = `${mappingId}:${rinfo.family}:${rinfo.address}:${rinfo.port}`;
 
         try {
@@ -566,7 +585,7 @@ class MapPortServiceManager {
             let session = sessionId == null
                 ? undefined
                 : this.sessionMap.get(sessionId);
-
+            const dataType = item.reliable ? packageProtocol.stream.value : packageProtocol.datagram.value;
             // 地址映射已经失效时，按新 Session 处理。
             if (!session) {
                 if (sessionId != null) {
@@ -574,8 +593,7 @@ class MapPortServiceManager {
                     this.sessionMap.delete(sessionId);
                 }
                 const checked = await this.selectDataConnect(
-                    client,
-                    packageProtocol.datagram.value,
+                    client,dataType
                 );
                 const channelId = this.getContextChannelId(checked);
                 sessionId = sessionIdGenerator.next();
@@ -605,6 +623,16 @@ class MapPortServiceManager {
                 };
                 this.sessionMap.set(sessionId, session);
                 this.udpAddressMap.set(key, sessionId);
+                //udp不需要预连接
+                if (idleTimeout > 0) {
+                    session.lastRefreshTime = Date.now();
+                    //开启定时检测任务
+                    session.scheduledId = setInterval(() => {
+                        if (session!.lastRefreshTime && Date.now() - session!.lastRefreshTime >= idleTimeout) {
+                            this.closeSession(sessionId!)
+                        }
+                    }, idleTimeout / 2)
+                }
                 await eventManager.emit(NetworkEvent.server.mapping.session.open, {
                     mappingId, channelId, sessionId
                 })
@@ -614,8 +642,7 @@ class MapPortServiceManager {
                 if (!channel) {
                     await this.closeSession(sessionId!);
                     const checked = await this.selectDataConnect(
-                        client,
-                        packageProtocol.datagram.value,
+                        client,dataType
                     );
                     const channelId = this.getContextChannelId(checked);
                     sessionId = sessionIdGenerator.next();
@@ -757,7 +784,6 @@ class MapPortServiceManager {
      * 创建单个监听。
      */
     async addListener(item: ListenerConfig): Promise<{ id: number, port: number } | { id: number, error: any }> {
-
         try {
             if (
                 !Number.isInteger(item.port) ||
@@ -769,56 +795,33 @@ class MapPortServiceManager {
             if (!Number.isInteger(item.id)) {
                 throw new Error(`Invalid listener id: ${item.id}`);
             }
-
-            const isTcp = item.type === transportProtocol.tcp.value;
-            const isUdp = item.type === transportProtocol.udp.value;
-
-            if (!isTcp && !isUdp) {
-                throw new Error(`Unsupported protocol: ${item.type}`);
-            }
-
-            const slot = isTcp ? 'tcp' : 'udp';
-
+            const slot = item.type === transportProtocol.tcp.value ? 'tcp' : 'udp';
             // 检查指定端口是否已经存在相同协议的监听
             if (item.port >= 0) {
                 const line = this.map.get(item.port);
-
                 if (line?.[slot]) {
-                    throw new Error(
-                        `${slot.toUpperCase()} port already occupied: ${item.port}`
-                    );
+                    throw new Error(`${slot.toUpperCase()} port already occupied: ${item.port}`);
                 }
             }
-
-            const runtime = isTcp
-                ? await this.createTcp(item)
-                : await this.createUdp(item);
-
+            const runtime = item.type === transportProtocol.tcp.value ? await this.createTcp(item) : await this.createUdp(item);
             const address = runtime.server.address();
-
             if (!address || typeof address === 'string') {
                 await this.closeRuntime(runtime.server, item.id);
                 throw new Error('Unable to get listener address');
             }
-
             const actualPort = address.port;
-
             // 二次检查，防止并发注册时发生管理层冲突
             let line = this.map.get(actualPort);
-
             if (line?.[slot]) {
                 await this.closeRuntime(runtime.server, item.id);
-
                 throw new Error(
                     `${slot.toUpperCase()} port already registered: ${actualPort}`
                 );
             }
-
             if (!line) {
                 line = {};
                 this.map.set(actualPort, line);
             }
-
             line[slot] = runtime;
             return {id: item.id, port: actualPort};
         } catch (error) {
@@ -829,7 +832,7 @@ class MapPortServiceManager {
     /**
      * 创建 TCP Server。
      */
-    async createTcp(item: ListenerConfig): Promise<RuntimeData> {
+    async createTcp(item: TcpListenerConfig): Promise<RuntimeData> {
 
         const dynamic = item.port < 0;
         const skipPorts = this.parseSkipPorts(item.skipPorts);
@@ -844,8 +847,7 @@ class MapPortServiceManager {
 
             server.on('connection', socket => {
                 void this.handleConnection(
-                    item.clientId,
-                    item.id,
+                    item,
                     socket
                 );
             });
@@ -907,76 +909,50 @@ class MapPortServiceManager {
     /**
      * 创建 UDP Socket。
      */
-    async createUdp(item: ListenerConfig): Promise<RuntimeData> {
-
+    async createUdp(item: UdpListenerConfig): Promise<RuntimeData> {
         const dynamic = item.port < 0;
         const skipPorts = this.parseSkipPorts(item.skipPorts);
-
-        for (
-            let attempt = 0;
-            attempt < (dynamic ? MAX_RANDOM_RETRIES : 1);
-            attempt++
-        ) {
-
+        for (let attempt = 0; attempt < (dynamic ? MAX_RANDOM_RETRIES : 1); attempt++) {
             const socket = dgram.createSocket('udp4');
-
             socket.on('message', (message, rinfo) => {
-                void this.handleMessage(
-                    item.clientId,
-                    item.id,
-                    message,
-                    rinfo,
-                    socket
-                );
+                void this.handleMessage(item, message, rinfo, socket);
             });
-
             const port = dynamic ? 0 : item.port;
-
             try {
                 await new Promise<void>((resolve, reject) => {
-
                     const onListening = () => {
                         socket.off('error', onStartError);
                         resolve();
                     };
-
                     const onStartError = (error: Error) => {
                         socket.off('listening', onListening);
                         reject(error);
                     };
-
                     socket.once('listening', onListening);
                     socket.once('error', onStartError);
-
                     socket.bind({
                         port,
                         address: '0.0.0.0'
                     });
                 });
-
                 socket.on('error', error => {
                     logger.warn(error)
                 });
-
                 const address = socket.address();
-
                 if (dynamic && this.rangePorts(address.port, skipPorts)) {
                     this.closeUdp(socket);
                     continue;
                 }
-
                 return {
                     id: item.id,
                     clientId: item.clientId,
                     server: socket
                 };
-
             } catch (error) {
                 this.closeUdp(socket);
                 throw error;
             }
         }
-
         throw new Error('Unable to allocate an available UDP port');
     }
 
@@ -1017,6 +993,7 @@ class MapPortServiceManager {
         if (!session) {
             throw new Error(`Session ${sessionId} does not exist`)
         }
+        session.lastRefreshTime = Date.now();
         await session.write(data)
     }
 
@@ -1054,7 +1031,10 @@ class MapPortServiceManager {
 
         // 先删除，避免重复关闭
         this.sessionMap.delete(sessionId)
-
+        if (item.scheduledId) {
+            clearInterval(item.scheduledId);
+            item.scheduledId = undefined;
+        }
         // 清理 UDP 地址映射
         for (const [key, value] of this.udpAddressMap) {
             if (value === sessionId) {
