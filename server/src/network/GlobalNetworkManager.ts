@@ -9,6 +9,7 @@ export class GlobalNetworkManager {
     commandMap = new Map<number, NetworkServerContext>()
     dataMap = new Map<number, NetworkServerContext[]>()
     addressMap = new Map<string, NetworkServerContext>();
+
     async disconnectCommand(command: NetworkServerContext | number | undefined) {
         const context = typeof command === 'number' ? this.commandMap.get(command) : command;
         if (!context) {
@@ -66,7 +67,7 @@ export class GlobalNetworkManager {
         }
     }
 
-    async disconnectData(command: NetworkServerContext | number | undefined, data: NetworkServerContext | number | undefined) {
+    async disconnectData(command: NetworkServerContext | number | undefined, data: NetworkServerContext | number | undefined, push = true) {
         const commandContext = typeof command === 'number' ? this.commandMap.get(command) : command;
         if (!commandContext) {
             return;
@@ -94,11 +95,17 @@ export class GlobalNetworkManager {
         }
         dataInfo.context.available = false;
         //通知客户端关闭
-        await controller.client.command(commandContext).connection.disconnectData({id: dataInfo.context.variable?.channelId!})
+        if (push) {
+            try {
+                await controller.client.command(commandContext).connection.disconnectData({id: dataInfo.context.variable?.channelId!})
+            }catch (e) {
+                logger.warn(e);
+            }
+        }
         if (dataInfo.context.type === packageProtocol.datagram.value) {
             //移除映射信息
-            const {host,port} = dataInfo.context.getRemoteAddress();
-            this.addressMap.delete(host+":"+port);
+            const {host, port} = dataInfo.context.getRemoteAddress();
+            this.addressMap.delete(host + ":" + port);
             await eventManager.emit(NetworkEvent.server.lifecycle.disconnect, dataInfo.context);
         } else {
             this.shutdown(dataInfo.context.getEndpoint());

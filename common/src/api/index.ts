@@ -5,7 +5,7 @@ import {
     ByIdRequest,
     ChannelCloseByPageRequest, channelCloseLoading,
     ChannelCloseRequest,
-    ChannelCreateRequest,
+    ChannelCreateRequest, clientChannelCloseLoading,
     CreateClientRequest,
     CreateConnectionMappingRequest,
     CreateConnectionRequest,
@@ -62,7 +62,10 @@ export const ConnectionMappingApiDefinition = {
 }
 export const ChannelApiDefinition = {
     create: method<(request: ChannelCreateRequest) => Promise<void>>({wrappers: commonWrapper}),
-    close: method<(request: ChannelCloseRequest) => Promise<void>>({wrappers: commonWrapper}),
+    close: method<(request: ChannelCloseRequest) => Promise<void>>({
+        wrappers: commonWrapper,
+        loading: clientChannelCloseLoading
+    }),
 }
 export const ConnectionApiDefinition = {
     searchAndPage: method<(request: SearchAndPageRequest) => Promise<PageData<ListConnectionResponse>>>({wrappers: commonWrapper}),

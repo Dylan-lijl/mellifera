@@ -11,6 +11,7 @@ import {IS_DISABLED} from "@mellifera/common/ResultCode";
 import {controller} from "@/modules/service/controllers";
 import eventManager, {NetworkEvent} from "@/utils/EventManager";
 import {ResultApiException} from "@mellifera/common/CustomException";
+import {logger} from "@/utils";
 
 export class Other {
     connected = new Map<number, { bootstrap: TcpAndUdpBootstrap, token: string, id: number }>()
@@ -31,7 +32,7 @@ export class Other {
         }
     }
 
-    async disconnectData(connectionId: number, channelId: number): Promise<void> {
+    async disconnectData(connectionId: number, channelId: number, push = true): Promise<void> {
         const runData = StateSyncManager.getState().connection.details.get(connectionId);
         const channelIds = channelId === 0 ? [...runData?.channels?.keys() ?? []] : [channelId];
         if (runData) {
@@ -46,7 +47,13 @@ export class Other {
                 tasks.push((async () => {
                     await eventManager.emit(NetworkEvent.client.channel.disconnecting, {connectionId, channelId: c})
                     try {
-                        //先发送数据 这里需要通知关闭数据 todo
+                        if (push) {
+                            try {
+                                await controller.server.command(context.bootstrap.cmdStream?.context!).common.disconnectionData({channelId:c});
+                            } catch (e) {
+                                logger.warn(e);
+                            }
+                        }
                         await context.bootstrap.closeData(c);
                     } finally {
                         await eventManager.emit(NetworkEvent.client.channel.disconnected, {channelId: c, connectionId})
@@ -55,15 +62,6 @@ export class Other {
             }
             await Promise.all(tasks)
         }
-    }
-
-    async disconnectDataFromSelf(connectId: number, channelId: number): Promise<void> {
-        const context = this.connected.get(connectId);
-        if (!context?.bootstrap?.cmdStream?.context) {
-            return
-        }
-        //发送断联
-        await this.disconnectData(connectId, channelId);
     }
 
     async updateMappingRuntimeData(

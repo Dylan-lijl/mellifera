@@ -502,6 +502,7 @@ class MapPortServiceManager {
             await eventManager.emit(NetworkEvent.server.mapping.session.open, {
                 mappingId, channelId, sessionId
             })
+            //这里需要预连接
             socket.on('data', chunk => {
                 chunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
                 void controller.client.data(checked).data.relay({

@@ -117,6 +117,14 @@
           <n-list hoverable>
             <template #header>
               <div style="text-align: right">
+                <n-button
+                    type="error"
+                    quaternary
+                    @click="closeChannel({ connectionId: item.id, channelId:0 })"
+                    :disabled="(store.syncData.connection.details.get(item.id)?.channels.size??0)<=0"
+                    :loading="store.apiState.service.connection.channel.close.requesting.has(clientChannelCloseLoading({ connectionId: item.id, channelId:0 }))">
+                  关闭全部
+                </n-button>
                 <n-popover>
                   <template #trigger>
                     <n-button type="info" quaternary>添加</n-button>
@@ -161,7 +169,9 @@
               </n-flex>
               <template #suffix>
                 <n-button quaternary type="error"
-                          @click="()=>closeChannel(channel.id,channel.channelId)">
+                          @click="()=>closeChannel({connectionId:channel.id,channelId:channel.channelId})"
+                          :disabled="store.apiState.service.connection.channel.close.requesting.has(clientChannelCloseLoading({ connectionId: channel.id, channelId:0 }))"
+                          :loading="store.apiState.service.connection.channel.close.requesting.has(clientChannelCloseLoading({ connectionId: channel.id, channelId:channel.channelId }))">
                   关闭
                 </n-button>
               </template>
@@ -402,12 +412,11 @@ import {
   type SearchRequest,
   type ListConnectionResponse,
   type InfoConnectionResponse, type ListConnectionMappingResponse, type UpdateConnectionMappingRequest,
-  channelCloseLoading
+  clientChannelCloseLoading, type ChannelCloseRequest,
 } from "@mellifera/common/entity";
 import {useStore} from "@/store";
 import Detail from "./detail.vue"
 import {
-  ALL_CLIENT_CHANNEL, CHECKED_CHANNEL,
   contentContainer,
   packageProtocol,
   packageProtocolOptions, type PackageProtocolType,
@@ -596,12 +605,12 @@ async function createChannel(id: number, type: PackageProtocolType) {
   }
 }
 
-async function closeChannel(id: number, channelId: number) {
-  if (store.apiState.service.connection.channel.close.requesting.has(id)) {
+async function closeChannel(request: ChannelCloseRequest) {
+  if (store.apiState.service.connection.channel.close.requesting.has(clientChannelCloseLoading(request))) {
     return;
   }
   try {
-    await store.service.connection.channel.close({id, channelId}).errorMessage(r => extractErrorMessage(r)).get();
+    await store.service.connection.channel.close(request).errorMessage(r => extractErrorMessage(r)).get();
   } catch (error) {
   }
 }

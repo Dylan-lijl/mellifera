@@ -94,7 +94,8 @@ export const ChannelCreateDefinition = ByIdDefinition.extend({
 export interface ChannelCreateRequest extends z.infer<typeof ChannelCreateDefinition> {
 }
 
-export const ChannelCloseDefinition = ByIdDefinition.extend({
+export const ChannelCloseDefinition = z.object({
+    connectionId: z.number().int(),
     channelId: z.number().int()
 })
 
@@ -133,4 +134,8 @@ export interface OpenChannelRequest extends z.infer<typeof OpenChannelDefinition
 
 export function channelCloseLoading(request: ChannelCloseByPageRequest): string {
     return `${request.type}-${request.type === ALL_CHANNEL ? 0 : request.clientId}-${request.type === CHECKED_CHANNEL ? request.channelId : 0}`
+}
+
+export function clientChannelCloseLoading(request: { connectionId: number, channelId: number }) {
+    return `${request.connectionId}-${request.channelId}`;
 }

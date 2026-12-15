@@ -252,8 +252,13 @@ export class ConnectionService {
          * @param request channelId
          */
         async close(request: ChannelCloseRequest) {
-            const {id, channelId} = ChannelCloseDefinition.parse(request)
-            await other.disconnectDataFromSelf(id, channelId)
+            const {connectionId, channelId} = ChannelCloseDefinition.parse(request)
+            const context = other.connected.get(connectionId);
+            if (!context?.bootstrap?.cmdStream?.context) {
+                return
+            }
+            //发送断联
+            await other.disconnectData(connectionId, channelId);
         }
     }
 

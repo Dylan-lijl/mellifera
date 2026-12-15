@@ -68,7 +68,7 @@ export const ConnectionController = defineController("connection",
             if (!this.context.variable?.id) {
                 return;
             }
-            await other.disconnectData(this.context.variable.id, channelId)
+            await other.disconnectData(this.context.variable.id, channelId,false)
         }
 
         @RpcMethod()

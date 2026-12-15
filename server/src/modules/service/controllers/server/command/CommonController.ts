@@ -23,7 +23,13 @@ export const CommonController = defineController("common",
                 await manager.disconnectCommand(command);
             }
         }
-
+        @RpcMethod({ack: false})
+        async disconnectionData(request:{channelId:number}){
+            if(!request.channelId){
+                return
+            }
+            await manager.disconnectData(this.context, request.channelId,false);
+        }
         @RpcMethod()
         async notifyCreateData(request: { type: PackageProtocolType }) {
             checkException(!this.context, SYSTEM_ERROR);
