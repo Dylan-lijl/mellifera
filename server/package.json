@@ -87,9 +87,17 @@
       ]
     },
     "linux": {
+      "name": "mellifera",
+      "version": "1.1.0-alpha.1",
       "icon": "logo/favicon.png",
       "category": "Utility",
       "artifactName": "${productName}_${version}_${os}_${arch}.${ext}",
+      "description": "Multi-Protocol Multiplexed Reverse Proxy System",
+      "author": {
+        "name": "Dylan",
+        "email": "1754303259qq@gmail.com"
+      },
+      "homepage": "https://github.com/Dylan-lijl/mellifera",
       "target": [
         {
           "target": "AppImage",
