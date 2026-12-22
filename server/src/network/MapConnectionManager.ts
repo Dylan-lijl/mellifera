@@ -38,7 +38,6 @@ export async function connectTcp(
     socket.on('error', error => {
         logger.error(`TCP mapping ${mapping.id} error:`, error)
     })
-
     return {
         type: transportProtocol.tcp.value,
         endpoint: socket

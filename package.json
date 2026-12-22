@@ -8,7 +8,7 @@
     "build:common": "npm run build -w @mellifera/common",
     "build:render": "npm run build -w render",
     "build:desktop": "npm run build -w server",
-    "build:all": "npm run build:common && npm run build:render && npm run build:server"
+    "build:all": "npm run build:common && npm run build:render && npm run build:desktop"
   },
   "workspaces": [
     "server",
@@ -17,6 +17,7 @@
   ],
   "devDependencies": {
     "concurrently": "^9.0.0",
+    "cross-env": "^10.1.0",
     "dotenv-cli": "^11.0.0",
     "tsc-alias": "^1.8.17",
     "typescript": "~6.0.2",

@@ -89,6 +89,7 @@ export const NetworkEvent = {
     client: {
         connect: {
             running: defineEvent<ByIdRequest>(),
+            retry: defineEvent<ByIdRequest>(),
             success: defineEvent<NetworkClientContext>(),
             error: defineEvent<{ info: any } & ByIdRequest>(),
         },
@@ -98,8 +99,8 @@ export const NetworkEvent = {
             error: defineEvent<{ info: any } & ByIdRequest>(),
         },
         channel: {
-            creating: defineEvent<{ channelId: number, connectionId: number,type:PackageProtocolType }>(),
-            passed: defineEvent<{ channelId: number, connectionId: number,host:string,port:number }>(),
+            creating: defineEvent<{ channelId: number, connectionId: number, type: PackageProtocolType }>(),
+            passed: defineEvent<{ channelId: number, connectionId: number, host: string, port: number }>(),
             disconnecting: defineEvent<{ channelId: number, connectionId: number }>(),
             disconnected: defineEvent<{ channelId: number, connectionId: number }>(),
         }

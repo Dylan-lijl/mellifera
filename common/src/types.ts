@@ -34,6 +34,7 @@ export interface AppPath {
     //应用路径
     appPath: string,
 }
+
 export interface NetworkIpInfo {
     /** 网卡名称 */
     name: string
@@ -50,8 +51,10 @@ export interface NetworkIpInfo {
     /** MAC 地址 */
     mac: string
 }
+
 export type ApiResponse<T extends AnyMethod> = Awaited<ReturnType<T>>;
 export type ApiData<T extends AnyMethod> = ApiResponse<T> extends Result<infer D> ? D : ApiResponse<T>;
+
 export interface RequestChain<T extends AnyMethod, M extends boolean = false, > {
     successMessage(handler: (res: ApiResponse<T>) => string | boolean,): this;
 
@@ -60,4 +63,8 @@ export interface RequestChain<T extends AnyMethod, M extends boolean = false, > 
     withMeta(): RequestChain<T, true>;
 
     get(): Promise<M extends true ? ApiResponse<T> : ApiData<T>>;
+}
+
+export interface IdGenerator {
+    next(): number;
 }

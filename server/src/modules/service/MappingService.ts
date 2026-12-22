@@ -32,6 +32,9 @@ function transform(model: any) {
     if (model.reliable !== null && model.reliable !== undefined) {
         model.reliable = !!model.reliable;
     }
+    if (model.connectOnAccept !== null && model.connectOnAccept !== undefined) {
+        model.connectOnAccept = !!model.connectOnAccept;
+    }
     return model;
 }
 

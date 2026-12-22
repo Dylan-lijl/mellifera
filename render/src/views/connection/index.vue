@@ -29,7 +29,7 @@
 
     <div class="connection-list">
       <n-card
-          v-for="(item,index) in connection.data"
+          v-for="(item) in connection.data"
           :key="item.id"
           class="connection-card"
           :bordered="true"
@@ -37,7 +37,7 @@
         <div class="connection-header">
           <div class="connection-info">
             <div class="connection-icon">
-              {{ index + 1 }}
+              {{ item.id }}
             </div>
 
             <div class="connection-detail">
@@ -53,6 +53,12 @@
                     store.syncData.connection.details.get(item.id)?.state === runState.running.value ? '已连接' : '未连接'
                   }}
                 </n-tag>
+                <span v-if="store.syncData.connection.details.get(item.id)?.state === runState.running.value"
+                      style="font-size: 12px;color: #a4a4a4" title="本地连接地址">
+                  ({{
+                    store.syncData.connection.details.get(item.id)?.localAddress?.host
+                  }}:{{ store.syncData.connection.details.get(item.id)?.localAddress?.port }})
+                </span>
               </div>
 
               <div class="connection-address">
@@ -74,7 +80,8 @@
               }},{{ channelMap.get(item.id)?.datagram.length ?? 0 }}条{{ packageProtocol.datagram.label }}
             </n-tooltip>
             <n-button
-                v-if="store.syncData.connection.details.get(item.id)?.state===runState.running.value"
+                v-if="([runState.running.value,runState.retrying.value] as RunStateType[])
+                        .includes(store.syncData.connection.details.get(item.id)?.state as RunStateType)"
                 size="small"
                 type="error"
                 secondary
@@ -95,7 +102,7 @@
               连接
             </n-button>
             <n-button type="primary" size="small" @click="()=>handleEdit(item)" ghost :bordered="false"
-                      :disabled="store.syncData.connection.details.get(item.id)?.state===runState.running.value">
+                      :disabled="(store.syncData.connection.details.get(item.id)?.state??runState.idle.value)!==runState.idle.value">
               <template #icon>
                 <EditFilled/>
               </template>
@@ -104,7 +111,7 @@
             <NPopconfirm @positive-click="()=>handleDelete(item)">
               <template #trigger>
                 <NButton ghost type="error" :bordered="false"
-                         :disabled="store.syncData.connection.details.get(item.id)?.state===runState.running.value">
+                         :disabled="(store.syncData.connection.details.get(item.id)?.state??runState.idle.value)!==runState.idle.value">
                   删除
                 </NButton>
               </template>
@@ -112,7 +119,7 @@
             </NPopconfirm>
           </div>
         </div>
-        <div v-if="showChannel">
+        <div v-if="showChannel&&store.syncData.connection.details.get(item.id)?.state===runState.running.value">
           <n-divider/>
           <n-list hoverable>
             <template #header>
@@ -120,9 +127,9 @@
                 <n-button
                     type="error"
                     quaternary
-                    @click="closeChannel({ connectionId: item.id, channelId:0 })"
+                    @click="closeChannel({ id: item.id, detailId:0 })"
                     :disabled="(store.syncData.connection.details.get(item.id)?.channels.size??0)<=0"
-                    :loading="store.apiState.service.connection.channel.close.requesting.has(clientChannelCloseLoading({ connectionId: item.id, channelId:0 }))">
+                    :loading="store.apiState.service.connection.channel.close.requesting.has(channelCloseLoading({ id: item.id, detailId:0 }))">
                   关闭全部
                 </n-button>
                 <n-popover>
@@ -169,9 +176,9 @@
               </n-flex>
               <template #suffix>
                 <n-button quaternary type="error"
-                          @click="()=>closeChannel({connectionId:channel.id,channelId:channel.channelId})"
-                          :disabled="store.apiState.service.connection.channel.close.requesting.has(clientChannelCloseLoading({ connectionId: channel.id, channelId:0 }))"
-                          :loading="store.apiState.service.connection.channel.close.requesting.has(clientChannelCloseLoading({ connectionId: channel.id, channelId:channel.channelId }))">
+                          @click="()=>closeChannel({id:channel.id,detailId:channel.channelId})"
+                          :disabled="store.apiState.service.connection.channel.close.requesting.has(channelCloseLoading({ id: channel.id, detailId:0 }))"
+                          :loading="store.apiState.service.connection.channel.close.requesting.has(channelCloseLoading({ id: channel.id, detailId:channel.channelId }))">
                   关闭
                 </n-button>
               </template>
@@ -400,7 +407,6 @@ import {
   NDivider,
   NEmpty,
   NCard,
-  useDialog,
 } from 'naive-ui'
 import {
   AddOutline,
@@ -412,7 +418,7 @@ import {
   type SearchRequest,
   type ListConnectionResponse,
   type InfoConnectionResponse, type ListConnectionMappingResponse, type UpdateConnectionMappingRequest,
-  clientChannelCloseLoading, type ChannelCloseRequest,
+  type ChannelCloseRequest, channelCloseLoading,
 } from "@mellifera/common/entity";
 import {useStore} from "@/store";
 import Detail from "./detail.vue"
@@ -420,7 +426,7 @@ import {
   contentContainer,
   packageProtocol,
   packageProtocolOptions, type PackageProtocolType,
-  runState, runStateOptions,
+  runState, runStateOptions, type RunStateType,
   transportProtocolOptions
 } from "@mellifera/common/constant";
 import type {SuperTableColumn} from "@/types";
@@ -428,7 +434,6 @@ import {formatDateTime, extractErrorMessage} from "@/util";
 import MappingDetail from "@/views/server/mappingDetail.vue";
 import type {ChannelRunData} from "@mellifera/common/stateSync";
 
-const dialog = useDialog()
 const store = useStore();
 const infoDesc = ref({
   title: "",
@@ -572,6 +577,7 @@ const mappingColumns: SuperTableColumn<ListConnectionMappingResponse> = reactive
 function handleAdd() {
   infoDesc.value.show = true;
   infoDesc.value.title = "添加连接";
+  infoDesc.value.data = null;
 }
 
 async function handleConnect(item: ListConnectionResponse) {
@@ -606,7 +612,7 @@ async function createChannel(id: number, type: PackageProtocolType) {
 }
 
 async function closeChannel(request: ChannelCloseRequest) {
-  if (store.apiState.service.connection.channel.close.requesting.has(clientChannelCloseLoading(request))) {
+  if (store.apiState.service.connection.channel.close.requesting.has(channelCloseLoading(request))) {
     return;
   }
   try {
@@ -648,31 +654,23 @@ function handleEdit(item: ListConnectionResponse) {
   infoDesc.value.show = true;
 }
 
-function handleDelete(item: ListConnectionResponse) {
-  dialog.warning({
-    title: '确认删除',
-    content: '确定要删除' + item.name + '这个连接吗？',
-    positiveText: '删除',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      if (store.apiState.service.connection.delete.requesting.has(item.id)) {
-        return
+async function handleDelete(item: ListConnectionResponse) {
+  if (store.apiState.service.connection.delete.requesting.has(item.id)) {
+    return
+  }
+  try {
+    await store.service.connection.delete({id: item.id}).errorMessage(r => extractErrorMessage(r)).get();
+    connection.value.data = connection.value.data.filter(dist => dist.id !== item.id);
+    connection.value.page.total = Math.max(0, connection.value.page.total - 1);
+    if (connection.value.data.length === 0 && connection.value.page.current > 1) {
+      const maxPage = Math.ceil(connection.value.page.total / connection.value.page.pageSize) || 1;
+      if (connection.value.page.current > maxPage) {
+        connection.value.page.current = maxPage;
       }
-      try {
-        await store.service.connection.delete({id: item.id}).errorMessage(r => extractErrorMessage(r)).get();
-        connection.value.data = connection.value.data.filter(dist => dist.id !== item.id);
-        connection.value.page.total = Math.max(0, connection.value.page.total - 1);
-        if (connection.value.data.length === 0 && connection.value.page.current > 1) {
-          const maxPage = Math.ceil(connection.value.page.total / connection.value.page.pageSize) || 1;
-          if (connection.value.page.current > maxPage) {
-            connection.value.page.current = maxPage;
-          }
-          await reloadData();
-        }
-      } catch (error) {
-      }
-    },
-  })
+      await reloadData();
+    }
+  } catch (error) {
+  }
 }
 
 function handleAddMapping(item: ListConnectionResponse) {

@@ -13,12 +13,12 @@ import {
   NStatistic,
   NTag,
   useMessage,
-  type FormInst,
   type FormRules,
 } from 'naive-ui'
 import {PlayOutline, StopOutline} from '@vicons/ionicons5'
 import {
-  type ChannelCloseByPageRequest, channelCloseLoading,
+  channelCloseLoading,
+  type ChannelCloseRequest,
   type ListClientResponse,
   type ListMappingResponse,
   type ServerConfig
@@ -29,8 +29,7 @@ import {
   networkTypeOptions, packageProtocolOptions,
   runState,
   runStateOptions,
-  type RunStateType, transportProtocolOptions, unauthorizedOptions,
-  ALL_CHANNEL, CHECKED_CHANNEL, ALL_CLIENT_CHANNEL, type PackageProtocolType
+  type RunStateType, transportProtocolOptions, unauthorizedOptions, type PackageProtocolType
 } from "@mellifera/common/constant";
 import {useStore} from "@/store";
 import type {NetworkIpInfo} from "@mellifera/common/types";
@@ -43,8 +42,6 @@ import MappingDetail from "@/views/server/mappingDetail.vue";
 
 const message = useMessage()
 const store = useStore();
-const formRef = ref<FormInst | null>(null)
-
 const config = ref<ServerConfig>({
   mode: networkType.all.value,
   host: undefined,
@@ -170,7 +167,7 @@ const client = reactive<{
     {
       title: '认证令牌',
       key: 'token',
-      minWidth: 170,
+      minWidth: 180,
       resizable: true,
     },
     {
@@ -459,7 +456,6 @@ async function handleMappingStart(row: ListMappingResponse) {
   try {
     await store.service.mapping.start({id: row.id}).errorMessage((r) => extractErrorMessage(r))
         .get();
-    mapping.data = mapping.data.filter(item => item.id !== row.id);
   } catch {
   }
 }
@@ -516,31 +512,39 @@ function mappingRowClassName(row: ListMappingResponse) {
       : ''
 }
 
-const closeChannelRequesting = computed(
-    () => store.apiState.service.server.closeChannel.requesting
-);
-
-function isClientCloseDisabled(clientId: number): boolean {
-  const requesting = closeChannelRequesting.value;
-
-  return requesting.has(channelCloseLoading({type: ALL_CHANNEL}))
-      || requesting.has(channelCloseLoading({type: ALL_CLIENT_CHANNEL, clientId: 0}))
-      || [...requesting].some(key => (key as string).startsWith(`${CHECKED_CHANNEL}-${clientId}-`));
-}
-
-function isChannelCloseDisabled(clientId: number): boolean {
-  const requesting = closeChannelRequesting.value;
-  return requesting.has(channelCloseLoading({type: ALL_CHANNEL}))
-      || requesting.has(channelCloseLoading({type: ALL_CLIENT_CHANNEL, clientId}))
-      || requesting.has(channelCloseLoading({type: ALL_CLIENT_CHANNEL, clientId: 0}));
-}
-
-function closeSession(request: ChannelCloseByPageRequest) {
+function closeChannel(request: ChannelCloseRequest) {
   store.service.server.closeChannel(request).errorMessage((r) => extractErrorMessage(r)).get();
 }
 
 function openChannel(id: number, type: PackageProtocolType) {
   store.service.server.openChannel({id, type}).errorMessage((r) => extractErrorMessage(r)).get();
+}
+
+function isChannelClosePending(request: ChannelCloseRequest): boolean {
+  const requesting = store.apiState.service.server.closeChannel.requesting
+  const {id, detailId} = request
+
+  // 关闭所有已认证连接
+  if (requesting.has('0/0') && id >= 0) {
+    return true
+  }
+
+  // 关闭所有未认证连接
+  if (requesting.has('-1/0') && id < 0) {
+    return true
+  }
+
+  // 当前请求正在执行
+  if (requesting.has(channelCloseLoading(request))) {
+    return true
+  }
+
+  // 关闭指定客户端全部，锁定其单个 Channel
+  if (id > 0 && detailId > 0 && requesting.has(`${id}-0`)) {
+    return true
+  }
+
+  return false
 }
 
 onMounted(async () => {
@@ -560,9 +564,6 @@ onMounted(async () => {
       </div>
 
       <n-space>
-        <n-button @click="loadConfig" :loading="!!store.apiState.service.server.getConfig.requesting.size">
-          刷新
-        </n-button>
         <n-button
             v-if="([runState.idle.value,runState.starting.value] as RunStateType[]).includes(store.syncData.server.state)"
             type="primary"
@@ -653,9 +654,16 @@ onMounted(async () => {
     </n-grid>
 
     <!-- 服务端配置 -->
-    <n-card title="服务端配置" class="section-card" v-show="showConfig">
+    <n-card class="section-card" v-show="showConfig">
+      <template #header>
+        <div style="display: flex; align-items: center; justify-content: space-between">
+          <span style="font-size: 16px;font-weight: bolder">服务端配置</span>
+          <n-button @click="loadConfig" :loading="!!store.apiState.service.server.getConfig.requesting.size" type="info">
+            刷新
+          </n-button>
+        </div>
+      </template>
       <n-form
-          ref="formRef"
           :model="config"
           :rules="rules"
           label-placement="left"
@@ -736,18 +744,15 @@ onMounted(async () => {
     </n-card>
     <n-card class="section-card" v-show="showChannel">
       <template #header>
-        <div style="display: flex;justify-content: space-between">
-          <span>数据连接信息</span>
-          <div>
-            <n-button size="small" type="error" quaternary :disabled="[...store.syncData.server.authorized.values()]
-  .reduce((total, item) => total + item.channels.size, 0)<=0" @click="()=>closeSession({type:ALL_CHANNEL})"
-                      :loading="store.apiState.service.server.closeChannel.requesting.has(channelCloseLoading({type:ALL_CHANNEL}))">
-              关闭全部
-            </n-button>
-          </div>
-        </div>
+        <span>数据连接信息</span>
       </template>
-      <div style="font-weight: bolder;font-size: 16px">未认证连接</div>
+      <div style="font-weight: bolder;font-size: 16px">未认证连接
+        <n-button size="small" type="error" quaternary
+                  :disabled="isChannelClosePending({ id: -1, detailId: 0 })||!store.syncData.server.unauthorized.size"
+                  :loading="store.apiState.service.server.closeChannel.requesting.has(channelCloseLoading({ id: -1, detailId: 0 }))"
+                  @click="closeChannel({ id: -1, detailId: 0 })">关闭全部
+        </n-button>
+      </div>
       <n-list v-if="store.syncData.server.unauthorized.size">
         <n-list-item
             v-for="[key, line] in store.syncData.server.unauthorized"
@@ -769,9 +774,21 @@ onMounted(async () => {
               {{ formatDateTime(line.createTime) }}
             </n-text>
           </n-flex>
+          <template #suffix>
+            <n-button type="error" quaternary :disabled="isChannelClosePending({ id: -1, detailId: line.contextId })"
+                      :loading="store.apiState.service.server.closeChannel.requesting.has(channelCloseLoading({ id: -1, detailId:  line.contextId  }))"
+                      @click="closeChannel({ id: -1, detailId: line.contextId })">关闭</n-button>
+          </template>
         </n-list-item>
       </n-list>
-      <div style="font-weight: bolder;font-size: 16px">已认证连接</div>
+      <div style="font-weight: bolder;font-size: 16px">已认证连接
+        <n-button size="small" type="error" quaternary :disabled="[...store.syncData.server.authorized.values()]
+  .reduce((total, item) => total + item.channels.size, 0)<=0||isChannelClosePending({ id: 0, detailId: 0 })"
+                  @click="()=>closeChannel({id:0,detailId:0})"
+                  :loading="store.apiState.service.server.closeChannel.requesting.has(channelCloseLoading({ id: 0, detailId: 0 }))">
+          关闭全部
+        </n-button>
+      </div>
       <n-list v-if="store.syncData.server.authorized.size>0">
         <n-list-item v-for="line in [...store.syncData.server.authorized.values()]"
                      :key="line.id">
@@ -788,14 +805,14 @@ onMounted(async () => {
                     {{ line.channels.size }} 个数据连接
                   </n-text>
                   <n-button size="small" type="error" quaternary
-                            @click="()=>closeSession({type:ALL_CLIENT_CHANNEL,clientId:line.id})"
-                            :loading="store.apiState.service.server.closeChannel.requesting.has(
-                              channelCloseLoading({type: ALL_CLIENT_CHANNEL, clientId: line.id})
-                            )"
-                            :disabled="line.channels.size <= 0 || isClientCloseDisabled(line.id)"
-                  >关闭全部
+                            @click="()=>closeChannel({id:line.id,detailId:0})"
+                            :disabled="isChannelClosePending({id:line.id,detailId:0})"
+                            :loading="store.apiState.service.server.closeChannel.requesting.has( channelCloseLoading({id:line.id,detailId:0}) )"
+                  >
+                    关闭全部
                   </n-button>
-                  <n-dropdown :options="packageProtocolOptions" @select="(_,option)=>openChannel(line.id,option.value as PackageProtocolType)">
+                  <n-dropdown :options="packageProtocolOptions"
+                              @select="(_,option)=>openChannel(line.id,option.value as PackageProtocolType)">
                     <n-button size="small" type="info" quaternary>新建</n-button>
                   </n-dropdown>
                 </n-flex>
@@ -832,12 +849,9 @@ onMounted(async () => {
                   </n-text>
                 </n-flex>
                 <template #suffix>
-                  <n-button quaternary type="error"
-                            @click="()=>closeSession({type:CHECKED_CHANNEL,clientId:line.id,channelId:channel.channelId})"
-                            :loading="store.apiState.service.server.closeChannel.requesting.has(
-                                channelCloseLoading({type: CHECKED_CHANNEL, clientId: line.id, channelId: channel.channelId})
-                              )"
-                            :disabled="isChannelCloseDisabled(line.id)">
+                  <n-button quaternary type="error" @click="()=>closeChannel({id:line.id,detailId:id})"
+                            :disabled="isChannelClosePending({id:line.id,detailId:id})"
+                            :loading="store.apiState.service.server.closeChannel.requesting.has( channelCloseLoading({id:line.id,detailId:id}) )">
                     关闭
                   </n-button>
                 </template>
@@ -893,6 +907,9 @@ onMounted(async () => {
                 关
               </template>
             </n-switch>
+          </template>
+          <template v-else-if="column.key==='token'">
+            <SensitiveText :value="row.token" :max="8" />
           </template>
           <template v-else-if="column.key==='createdAt'||column.key==='updatedAt'">
             {{ formatDateTime(row.createdAt) }}
@@ -958,7 +975,13 @@ onMounted(async () => {
       </template>
       <template #header-extra>
         <ColumnVisibility :columns="mapping.columns"/>
-        <n-button type="primary" quaternary @click="handleMappingAdd" :disabled="!client.checkedRowId">新增</n-button>
+        <n-tooltip :disabled="!!client.checkedRowId">
+          <template #trigger>
+            <n-button type="primary" quaternary @click="handleMappingAdd" :disabled="!client.checkedRowId">新增
+            </n-button>
+          </template>
+          请先选中客户端数据行
+        </n-tooltip>
       </template>
 
       <SupperTable

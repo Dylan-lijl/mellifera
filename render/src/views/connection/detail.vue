@@ -34,6 +34,7 @@ const submitting = computed(() => !!(isEdit.value ? store.apiState.service.conne
     : store.apiState.service.connection.create.requesting.size))
 const form = reactive(createConnection())
 const store = useStore();
+const showMore = ref(false);
 const rules: FormRules = {
   name: [
     {required: true, message: '请输入连接名称', trigger: ['input', 'blur']},
@@ -220,16 +221,39 @@ function handleEnabledChange(value: boolean) {
         </template>
         <NSwitch v-model:value="form.enabled"/>
       </NFormItem>
-      <NFormItem>
-        <template #label>
-          自动更新
-          <FormHelp content="启用后服务端映射信息更新，客户端也会同步更新，如果你信任该服务端可开启"/>
-        </template>
-        <NSwitch
-            :value="!!form.autoUpdate"
-            @update:value="handleEnabledChange"
-        />
-      </NFormItem>
+      <div style="text-align: right;margin-block-end: 15px">
+        <n-button :type="showMore?'success':'info'" quaternary size="small" @click="showMore=!showMore">高级设置
+        </n-button>
+      </div>
+      <template v-if="showMore">
+        <NFormItem>
+          <template #label>
+            自动更新
+            <FormHelp content="启用后服务端映射信息更新，客户端也会同步更新，如果你信任该服务端可开启"/>
+          </template>
+          <NSwitch
+              :value="!!form.autoUpdate"
+              @update:value="handleEnabledChange"
+          />
+        </NFormItem>
+        <NFormItem>
+          <template #label>
+            重试次数
+            <FormHelp content="小于0一直重试,等于0不重试"/>
+          </template>
+          <NInputNumber v-model:value="form.retry"/>
+          <span style="font-size: 14px;color: #a4a4a4;padding-inline-start: 10px" v-if="form.retry<=0">
+            {{ form.retry === 0 ? '不重试' : '无限重试' }}
+          </span>
+        </NFormItem>
+        <NFormItem v-show="form.retry!==0">
+          <template #label>
+            重试间隔
+            <FormHelp content="从 1 秒开始按指数级递增，最大不超过设定的间隔时间。"/>
+          </template>
+          <TimeoutSelect v-model="form.retryInterval"/>
+        </NFormItem>
+      </template>
       <NSpace justify="end">
         <NButton :disabled="submitting" @click="close">
           取消

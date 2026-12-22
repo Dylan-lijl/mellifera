@@ -20,7 +20,7 @@ import {registerControllers, RpcDispatcher} from "@/network/RpcDispatcher";
 import {Buffer} from "node:buffer";
 import {packageProtocol, type PackageProtocolType} from "@mellifera/common/constant";
 import {controller} from "@/modules/service/controllers";
-import {IdGenerator} from "@mellifera/common/util";
+import {CryptoRandomIdGenerator} from "@mellifera/common/util";
 
 
 // ============================================================
@@ -41,6 +41,8 @@ export interface TcpAndUdpBootstrapOptions {
     localPort?: number;
     /** RPC 请求超时时间，默认 15000ms */
     timeout?: number;
+    retry?: number
+    retryInterval?: number
 }
 
 export interface TcpAndUdpBootstrapState {
@@ -147,7 +149,7 @@ type CmdSocket = {
 type CommonChannel = {
     channelId: number,
     context: RpcServiceContext,
-    waitQueue: Promise<void>[]
+    waitQueue: Promise<void>[],
 }
 type StreamChannel = CommonChannel & {
     type: 'stream',
@@ -158,7 +160,7 @@ type DatagramChannel = CommonChannel & {
     socket: DatagramSocket,
 }
 type DataChannel = StreamChannel | DatagramChannel;
-const contextIdGenerator = new IdGenerator();
+const contextIdGenerator = new CryptoRandomIdGenerator();
 
 export class TcpAndUdpBootstrap {
     cmdStream?: CmdSocket;
@@ -171,6 +173,7 @@ export class TcpAndUdpBootstrap {
     private port = 0;
 
     private readonly options: TcpAndUdpBootstrapOptions;
+    retryCallback?: (hasError?: boolean) => Promise<void>
 
     constructor(
         options: TcpAndUdpBootstrapOptions
@@ -181,6 +184,51 @@ export class TcpAndUdpBootstrap {
     // ========================================================
     // Connect
     // ========================================================
+    private retrying = false
+    private retryTimer?: NodeJS.Timeout
+
+    private async retry() {
+        if (this.retrying || !this.retryCallback) return
+        const retry = this.options.retry
+        const retryInterval = Math.max(
+            1000,
+            this.options.retryInterval ?? 15_000
+        )
+        if (!retry) return
+        this.retrying = true
+        let count = 0
+        try {
+            while (retry < 0 || count < retry) {
+                const delay = Math.min(
+                    1000 * 2 ** count,
+                    retryInterval
+                )
+                await new Promise<void>(resolve => {
+                    this.retryTimer = setTimeout(resolve, delay)
+                })
+                this.retryTimer = undefined
+                count++
+                try {
+                    await this.retryCallback()
+                    return
+                } catch (error) {
+                    logger.error(`重连失败 (${count})`, error)
+                }
+            }
+        } finally {
+            this.retrying = false
+            this.retryTimer = undefined
+        }
+    }
+
+    stopRetry() {
+        if (this.retryTimer) {
+            clearTimeout(this.retryTimer)
+            this.retryTimer = undefined
+        }
+
+        this.retrying = false
+    }
 
     /**
      * 连接服务端。
@@ -199,6 +247,12 @@ export class TcpAndUdpBootstrap {
                 ...channel
             } = await this.connectTcp(controller.client.commandControllers(), 0, this.host, this.port);
             this.cmdStream = channel;
+            channel.socket.on("close", () => {
+                if (!this.options.retry || channel.context.intentionalClose) {
+                    return
+                }
+                this.retry()
+            })
         } catch (error) {
             await this.close();
             throw error;
@@ -237,9 +291,12 @@ export class TcpAndUdpBootstrap {
 
         try {
             const isStream = type === packageProtocol.stream.value;
+            const remoteAddress = this.cmdStream.socket.remoteAddress!;
+            const remotePort = this.cmdStream.socket.remotePort!;
+            const remoteFamily = this.cmdStream.socket.remoteFamily!;
             const channel = isStream
-                ? await this.connectTcp(controller.client.dataControllers(), channelId, this.host, this.port)
-                : await this.createUdp(channelId, this.host, this.port);
+                ? await this.connectTcp(controller.client.dataControllers(), channelId, remoteAddress, remotePort)
+                : await this.createUdp(channelId, remoteAddress, remotePort, remoteFamily);
 
             // 避免创建期间命令连接已经断开
             if (!this.cmdStream?.context?.available) {
@@ -258,6 +315,7 @@ export class TcpAndUdpBootstrap {
         if (!channel) {
             return
         }
+        channel.context.intentionalClose = true;
         this.dataSockets.delete(channelId);
         if (channel.type === 'stream') {
             if (!channel.socket.destroyed) {
@@ -310,6 +368,7 @@ export class TcpAndUdpBootstrap {
             socket.once('error', onError);
         });
         const context: RpcServiceContext = {
+            intentionalClose: false,
             contextId: contextIdGenerator.next(),
             getEndpoint: () => ({
                 type: packageProtocol.stream.value,
@@ -362,7 +421,7 @@ export class TcpAndUdpBootstrap {
                     return;
                 }
                 for (const frame of frames) {
-                    context.dispatcher.dispatch(frame).catch(error => logger.error(error));
+                    context.dispatcher.dispatch(frame).catch(error => logger.warn(error));
                 }
             }).catch(error => {
                 logger.error(error);
@@ -379,18 +438,19 @@ export class TcpAndUdpBootstrap {
         // ----------------------------------------------------
         // TCP Close
         // ----------------------------------------------------
-
-        socket.once('close', () => {
+        const close = (error?: Error) => {
             context.available = false;
             tcpDecoder.reset();
             context.dispatcher.destroy(
                 new Error('TCP 命令连接已关闭')
             );
-        });
+            if(error){
+                logger.warn(error);
+            }
+        }
+        socket.once('close', close);
 
-        socket.on('error', error => {
-            logger.error(error);
-        });
+        socket.on('error', close);
 
         return streamChannel;
     }
@@ -399,11 +459,8 @@ export class TcpAndUdpBootstrap {
     // UDP Bind
     // ========================================================
 
-    private async createUdp(channelId: number, host: string, port: number) {
-
-        const udpType = host.includes(':')
-            ? 'udp6'
-            : 'udp4';
+    private async createUdp(channelId: number, host: string, port: number, family: string) {
+        const udpType = family === 'IPV6' ? 'udp6' : 'udp4';
         const socket = dgram.createSocket(udpType);
         const localHost = this.options.localHost ?? '0.0.0.0';
         const localPort = this.options.localPort ?? 0;
@@ -428,6 +485,7 @@ export class TcpAndUdpBootstrap {
             });
         });
         const context: RpcServiceContext = {
+            intentionalClose: false,
             contextId: contextIdGenerator.next(),
             getEndpoint: () => ({
                 type: packageProtocol.datagram.value,
@@ -581,6 +639,7 @@ export class TcpAndUdpBootstrap {
 
     async close(): Promise<void> {
         if (this.cmdStream) {
+            this.cmdStream.context.intentionalClose = true;
             if (this.cmdStream.socket) {
                 if (!this.cmdStream.socket.destroyed) {
                     this.cmdStream.socket.destroy();

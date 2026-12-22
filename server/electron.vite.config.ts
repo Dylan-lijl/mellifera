@@ -1,6 +1,7 @@
 import {defineConfig} from 'electron-vite'
 import {resolve} from 'path'
 import {loadEnv} from "vite";
+import copyDist from './copy_render_dist';
 import babel from '@rolldown/plugin-babel'
 
 const alias = {
@@ -9,10 +10,15 @@ const alias = {
 
 const outDir = resolve(__dirname, 'dist-electron')
 export default defineConfig(({mode}) => {
-    Object.assign(process.env, loadEnv(mode, process.cwd(), ''))
+    const env = loadEnv(mode, process.cwd(), '')
+    Object.assign(process.env, env)
     return {
         main: {
+            define: {
+                'process.env.PRODUCT_NAME': JSON.stringify(env.PRODUCT_NAME)
+            },
             plugins: [
+                copyDist(),
                 babel({plugins: [['@babel/plugin-proposal-decorators', {version: '2023-11'}]]})
             ],
             electron: {

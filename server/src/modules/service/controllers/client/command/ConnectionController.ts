@@ -57,14 +57,14 @@ export const ConnectionController = defineController("connection",
             return result;
         }
 
-        @RpcMethod({ack: false})
+        @RpcMethod({ack:false})
         async disconnect() {
             if (this.context.variable?.id) {
                 await other.disconnectConnection(this.context.variable.id);
             }
         }
 
-        @RpcMethod({ack: false})
+        @RpcMethod({ack:false})
         async disconnectData(request: ByIdRequest) {
             const {id: channelId} = ByIdDefinition.parse(request);
             if (!this.context.variable?.id) {

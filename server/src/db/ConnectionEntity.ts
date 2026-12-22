@@ -17,6 +17,8 @@ export class ConnectionEntity extends Model<
     declare host: ConnectionModel['host']
     declare port: ConnectionModel['port']
     declare token: ConnectionModel['token']
+    declare retry: ConnectionModel['retry']
+    declare retryInterval: ConnectionModel['retryInterval']
     declare enabled: ConnectionModel['enabled']
     declare autoUpdate: ConnectionModel['autoUpdate']
     declare description: ConnectionModel['description']
@@ -49,6 +51,14 @@ export function initDB(sequelize: Sequelize) {
             },
             token: {
                 type: DataTypes.STRING,
+                allowNull: false,
+            },
+            retry: {
+                type: DataTypes.INTEGER,
+                allowNull: false,
+            },
+            retryInterval: {
+                type: DataTypes.INTEGER,
                 allowNull: false,
             },
             enabled: {

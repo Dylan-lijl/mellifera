@@ -43,7 +43,7 @@ const rules: FormRules = {
     {max: 100, message: '名称不能超过 100 个字符', trigger: ['input', 'blur']},
   ],
   protocol: [
-    {required: true, message: '未选择传输协议', trigger: ['change', 'blur']},
+    {required: true, message: '未选择传输协议', trigger: 'change', type: 'number'},
   ],
   listenPort: [
     {
@@ -323,6 +323,16 @@ function validateDisabledPorts(value: string): string | undefined {
         <n-button :type="showMore?'success':'info'" quaternary @click="showMore = !showMore">高级设置</n-button>
       </div>
       <template v-if="showMore">
+        <NFormItem path="idleTimeout">
+          <template #label>
+            超时
+            <FormHelp content="小于等于0时不限制,大于0最后访问时间大于超时时间段则断开连接"/>
+          </template>
+          <TimeoutSelect v-model="form.idleTimeout">
+            <template #suffix v-if="form.idleTimeout<=0"><span style="color:#bbbbbb;font-size: 12px">无限制</span>
+            </template>
+          </TimeoutSelect>
+        </NFormItem>
         <NFormItem path="connectOnAccept" v-show="form.protocol===transportProtocol.tcp.value">
           <template #label>
             预连接

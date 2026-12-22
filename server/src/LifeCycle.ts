@@ -65,7 +65,7 @@ function serverStopError(data: typeof NetworkEvent.server.stop.error.__payload) 
         return;
     }
     const server = StateSyncManager.getState().server;
-    server.state = data.oldState;
+    server.state = runState.idle.value;
     server.error = getErrorMessage(data.info);
 }
 
@@ -183,8 +183,25 @@ function clientConnectRunning(data: typeof NetworkEvent.client.connect.running._
         state: runState.starting.value,
         error: {message: null},
         channels: new Map(),
-        connected: new Map()
+        connected: new Map(),
+        localAddress: {
+            host: '',
+            port: -1
+        }
     })
+}
+
+function clientConnectRetry(data: typeof NetworkEvent.client.connect.retry.__payload) {
+    if (!data) {
+        return;
+    }
+    const item = StateSyncManager.getState().connection.details.get(data.id);
+    if (!item) {
+        return;
+    }
+    item.localAddress.host = '';
+    item.localAddress.port = -1;
+    item.state = runState.retrying.value;
 }
 
 /**
@@ -199,8 +216,12 @@ function clientConnectSuccess(data: typeof NetworkEvent.client.connect.success._
     if (!item) {
         return;
     }
+    resetDetail(item);
     item.state = runState.running.value;
     item.contextId = data.contextId;
+    item.localAddress.host = data.getLocalAddress().host;
+    item.localAddress.port = data.getLocalAddress().port;
+    controller.server.command(data).common.notifyUpdateRuntimeMetadata();
 }
 
 /**
@@ -460,6 +481,7 @@ function registerListener() {
     eventManager.on(NetworkEvent.server.mapping.session.close, serverMappingSessionClose)
     //===========================================================================================
     eventManager.on(NetworkEvent.client.connect.running, clientConnectRunning)
+    eventManager.on(NetworkEvent.client.connect.retry, clientConnectRetry)
     eventManager.on(NetworkEvent.client.connect.success, clientConnectSuccess)
     eventManager.on(NetworkEvent.client.connect.error, clientConnectError)
     eventManager.on(NetworkEvent.client.disconnect.running, clientDisconnectRunning)

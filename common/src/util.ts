@@ -1,5 +1,6 @@
 import {PageData} from "./Result";
 import {SYSTEM_ERROR} from "./ResultCode";
+import {IdGenerator} from "./types";
 
 export function createPagination(changeListener: () => void) {
     // 💡 关键：先声明一个确定引用的实体对象
@@ -68,14 +69,49 @@ export function getErrorMessage(error: any) {
     return SYSTEM_ERROR.code + ":" + SYSTEM_ERROR.message;
 }
 
-export class IdGenerator {
-    private currentId;
+export class CryptoRandomIdGenerator implements IdGenerator {
+    private readonly min: number
+    private readonly max: number
 
-    constructor(start = 0) {
-        this.currentId = start;
+    constructor(
+        min = 0,
+        max = 0xFFFFFFFF
+    ) {
+        this.min = min;
+        this.max = max;
     }
 
     next(): number {
-        return ++this.currentId;
+        const range = this.max - this.min + 1
+        const limit = Math.floor(0x100000000 / range) * range
+
+        const buffer = new Uint32Array(1)
+        let value: number
+
+        do {
+            globalThis.crypto.getRandomValues(buffer)
+            value = buffer[0]
+        } while (value >= limit)
+
+        return this.min + (value % range)
     }
+}
+
+export function formatAddress(host: string, port: number): string {
+    if (!host) {
+        return `:${port}`;
+    }
+
+    // 已经包含 IPv6 方括号
+    if (host.startsWith("[") && host.endsWith("]")) {
+        return `${host}:${port}`;
+    }
+
+    // IPv6 地址
+    if (host.includes(":")) {
+        return `[${host}]:${port}`;
+    }
+
+    // IPv4 或域名
+    return `${host}:${port}`;
 }

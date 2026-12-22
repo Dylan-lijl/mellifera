@@ -45,19 +45,14 @@ export const UserController = defineController("user",
                     }
                 }
                 checkException(!command, SYSTEM_ERROR)
-                if (!manager.dataMap.get(client.id)) {
-                    manager.dataMap.set(client.id, []);
-                }
-                const item = manager.dataMap.get(client.id);
-                checkException(!item, SYSTEM_ERROR)
-                item!.push(this.context);
+                manager.addToData(client.id, this.context);
                 //更新上下文信息
                 this.context.variable = {
                     token: client.token,
                     id: client.id,
                     channelId: request.channelId,
                     lastRequestTime: new Date().getTime(),
-                    role:connectionType.data.value,
+                    role: connectionType.data.value,
                 };
                 this.context.available = true;
                 await controller.client.command(command!).connection.passData({channelId: [request.channelId]});

@@ -41,9 +41,13 @@ export const UserController = defineController("user",
                 }
                 const old = manager.commandMap.get(client.id);
                 if (old != null && old !== this.context) {
-                    await manager.disconnectCommand(old)
+                    try {
+                        await manager.disconnectCommand(old)
+                    }catch (e){
+                        logger.warn(e);
+                    }
                 }
-                manager.commandMap.set(client.id, this.context);
+                manager.addToCommand(client.id, this.context);
                 // 异步开启监听（不阻塞当前主流程，但完整捕获异常）
                 void (async () => {
                     try {

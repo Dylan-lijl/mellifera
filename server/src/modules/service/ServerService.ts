@@ -1,11 +1,10 @@
 import {getData, saveData} from "@/utils/Store";
 import StateSyncManager from "@/StateSyncManager";
 import {
-    type ByIdRequest, type ChannelCloseByPageRequest,
-    ChannelCloseByPageDefinition,
-    type ServerConfig, OpenChannelDefinition, type OpenChannelRequest
+    type ByIdRequest,
+    type ServerConfig, OpenChannelDefinition, type OpenChannelRequest, type ChannelCloseRequest, ChannelCloseDefinition
 } from "@mellifera/common/entity";
-import {networkType, runState, ALL_CLIENT_CHANNEL, ALL_CHANNEL, CHECKED_CHANNEL} from "@mellifera/common/constant";
+import {networkType, runState} from "@mellifera/common/constant";
 import {ResultApiException} from "@mellifera/common/CustomException";
 import manager from "@/network/GlobalNetworkManager";
 import {
@@ -106,82 +105,101 @@ export class ServerService {
     };
 
     private async doStop(): Promise<void> {
-        const oldState = StateSyncManager.getState().server.state;
-        await eventManager.emit(NetworkEvent.server.stop.running);
-        const errors: string[] = [];
-        // 统一捕获单项清理异常
+        const oldState = StateSyncManager.getState().server.state
+        const errors: string[] = []
+
+        // 统一捕获单项异常
         const execute = async (
             name: string,
             action: () => Promise<unknown> | unknown,
-        ) => {
+        ): Promise<void> => {
             try {
-                await action();
+                await action()
             } catch (error) {
                 const message = error instanceof Error
                     ? error.message
-                    : String(error);
+                    : String(error)
 
-                errors.push(`${name}: ${message}`);
-                logger.error(`[Server Stop] ${name}失败:`, error);
+                errors.push(`${name}: ${message}`)
+                logger.error(`[Server Stop] ${name}失败:`, error)
             }
-        };
+        }
+
+        // 1. 通知停止事件
+        await execute(
+            '停止事件',
+            () => eventManager.emit(NetworkEvent.server.stop.running),
+        )
+
+        // 2. 获取连接快照
+        let commands: typeof manager.commandMap extends Map<any, infer V> ? V[] : never[] = []
+
+        await execute('获取连接快照', () => {
+            commands = [...manager.commandMap.values()]
+        })
+
+        // 3. 通知所有客户端
+        await Promise.all(
+            commands.map(command =>
+                execute(
+                    `通知客户端 ${command.variable?.id}`,
+                    () => controller.client.command(command)
+                        ?.connection?.disconnect(),
+                ),
+            ),
+        )
+
+        // 4. 清理所有客户端连接
+        await Promise.all(
+            commands.map(command =>
+                execute(
+                    `断开客户端 ${command.variable?.id}`,
+                    () => manager.disconnectCommand(command),
+                ),
+            ),
+        )
+
+        // 5. 关闭网络服务
+        await execute(
+            '关闭网络服务',
+            () => this.server?.close(),
+        )
+
+        // 6. 关闭所有端口映射
+        await execute(
+            '关闭端口映射',
+            () => mapPortServiceManager.closeAll(),
+        )
+
+        // 7. 发送最终结果
+        if (errors.length > 0) {
+            try {
+                await eventManager.emit(NetworkEvent.server.stop.error, {
+                    info: errors.join('\n'),
+                    oldState,
+                })
+            } catch (error) {
+                logger.error('[Server Stop] 错误事件通知失败:', error)
+            }
+
+            return
+        }
 
         try {
-            // 1. 获取连接快照，避免遍历期间 Map 被修改
-            const commands = [...manager.commandMap.values()];
-            // 2. 通知所有客户端
-            await Promise.all(
-                commands.map(command =>
-                    execute(
-                        `通知客户端 ${command.variable?.id}`,
-                        async () => {
-                            controller.client.command(
-                                command,
-                            )?.connection?.disconnect();
-                        },
-                    ),
-                ),
-            );
-
-            // 3. 清理所有客户端连接
-            await Promise.all(
-                commands.map(command =>
-                    execute(
-                        `断开客户端 ${command.variable?.id}`,
-                        () => manager.disconnectCommand(command),
-                    ),
-                ),
-            );
-
-            // 4. 关闭网络服务
-            await execute(
-                '关闭网络服务',
-                async () => {
-                    await this.server?.close();
-                },
-            );
-
-            // 5. 关闭所有端口映射
-            await execute(
-                '关闭端口映射',
-                async () => {
-                    await mapPortServiceManager.closeAll();
-                },
-            );
-
-            // 6. 判断是否全部成功
-            if (errors.length > 0) {
-                await eventManager.emit(NetworkEvent.server.stop.error, {info: errors.join('\n'), oldState});
-                return
-            }
-            await eventManager.emit(NetworkEvent.server.stop.success);
+            await eventManager.emit(NetworkEvent.server.stop.success)
         } catch (error) {
-            await eventManager.emit(NetworkEvent.server.stop.error, {
-                info: error,
-                oldState
-            });
+            logger.error('[Server Stop] 成功事件通知失败:', error)
+
+            try {
+                await eventManager.emit(NetworkEvent.server.stop.error, {
+                    info: `停止成功事件通知失败: ${error instanceof Error ? error.message : String(error)}`,
+                    oldState,
+                })
+            } catch (emitError) {
+                logger.error('[Server Stop] 错误事件通知失败:', emitError)
+            }
         }
-    };
+    }
 
     private getListenHosts = (config: ServerConfig) => {
         switch (config.mode) {
@@ -210,31 +228,52 @@ export class ServerService {
             await manager.disconnectCommand(item);
         }
     }
-    closeChannel = async (request: ChannelCloseByPageRequest) => {
-        const d = ChannelCloseByPageDefinition.parse(request);
-        const tasks: Promise<void>[] = [];
-        switch (d.type) {
-            case ALL_CHANNEL:
-                for (const [key, line] of manager.dataMap) {
-                    for (const item of line) {
-                        tasks.push(manager.disconnectData(key, item.variable?.channelId));
-                    }
+    closeChannel = async (request: ChannelCloseRequest) => {
+        const d = ChannelCloseDefinition.parse(request)
+        const tasks: Promise<void>[] = []
+
+        if (d.id === 0 && d.detailId === 0) {
+            // 关闭全部已认证连接
+            for (const [key, line] of [...manager.dataMap]) {
+                for (const item of [...line]) {
+                    tasks.push(
+                        manager.disconnectData(key, item.variable?.channelId)
+                    )
                 }
-                break;
-            case ALL_CLIENT_CHANNEL:
-                for (const item of manager.dataMap.get(d.clientId) ?? []) {
-                    tasks.push(manager.disconnectData(d.clientId, item.variable?.channelId));
-                }
-                break;
-            case CHECKED_CHANNEL:
-                tasks.push(manager.disconnectData(d.clientId, d.channelId));
-                break;
+            }
+        } else if (d.id > 0 && d.detailId === 0) {
+            // 关闭指定客户端全部连接
+            for (const item of [...(manager.dataMap.get(d.id) ?? [])]) {
+                tasks.push(
+                    manager.disconnectData(d.id, item.variable?.channelId)
+                )
+            }
+        } else if (d.id > 0 && d.detailId > 0) {
+            // 关闭指定客户端的 Channel
+            tasks.push(manager.disconnectData(d.id, d.detailId))
+        } else if (d.id < 0 && d.detailId === 0) {
+            // 关闭全部未认证连接
+            for (const context of [...manager.unauthenticatedMap.values()]) {
+                tasks.push(manager.disconnectByContext(context))
+            }
+        } else if (d.id < 0 && d.detailId > 0) {
+            // 关闭指定未认证连接
+            tasks.push(manager.disconnectByContext(d.detailId))
         }
-        await Promise.all(tasks);
+
+        const results = await Promise.allSettled(tasks)
+
+        const errors = results
+            .filter((item): item is PromiseRejectedResult => item.status === 'rejected')
+            .map(item => item.reason)
+
+        if (errors.length > 0) {
+            logger.warn(errors, '部分连接关闭失败')
+        }
     }
     openChannel = async (request: OpenChannelRequest) => {
-        const {id,type} = OpenChannelDefinition.parse(request);
-        if (!manager.commandMap.get(id)){
+        const {id, type} = OpenChannelDefinition.parse(request);
+        if (!manager.commandMap.get(id)) {
             return;
         }
         await mapPortServiceManager.createDataConnectInternal(manager.commandMap.get(id)!, type, true);

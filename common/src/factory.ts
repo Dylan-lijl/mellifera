@@ -1,6 +1,6 @@
 import {CreateClientRequest, CreateConnectionRequest, CreateMappingRequest} from "./entity";
 import {StateData} from "./stateSync";
-import {runState, transportProtocol} from "./constant";
+import {dnsResolution, runState, transportProtocol} from "./constant";
 
 export function createConnection(): CreateConnectionRequest {
     return {
@@ -11,6 +11,8 @@ export function createConnection(): CreateConnectionRequest {
         enabled: true,
         autoUpdate: true,
         description: '',
+        retry: -1,
+        retryInterval: 5 * 1000 * 60,
     }
 }
 

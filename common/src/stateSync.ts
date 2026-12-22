@@ -106,6 +106,7 @@ export interface ClientChannelRunData extends ChannelRunData {
 export interface ClientConnectionRunData extends ConnectionRunData {
     channels: Map<number, ClientChannelRunData>
     connected: Map<number, ClientMappingRunData>,
+    localAddress: AddressInfo,
 }
 
 /**

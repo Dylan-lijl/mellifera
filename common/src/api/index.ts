@@ -3,9 +3,8 @@ import {type AppInfo, NetworkIpInfo} from "../types";
 import {ALL_CHANNEL, ReloadType} from "../constant";
 import {
     ByIdRequest,
-    ChannelCloseByPageRequest, channelCloseLoading,
-    ChannelCloseRequest,
-    ChannelCreateRequest, clientChannelCloseLoading,
+    ChannelCloseRequest, channelCloseLoading,
+    ChannelCreateRequest,
     CreateClientRequest,
     CreateConnectionMappingRequest,
     CreateConnectionRequest,
@@ -64,7 +63,7 @@ export const ChannelApiDefinition = {
     create: method<(request: ChannelCreateRequest) => Promise<void>>({wrappers: commonWrapper}),
     close: method<(request: ChannelCloseRequest) => Promise<void>>({
         wrappers: commonWrapper,
-        loading: clientChannelCloseLoading
+        loading: channelCloseLoading
     }),
 }
 export const ConnectionApiDefinition = {
@@ -142,7 +141,7 @@ export const ServerApiDefinition = {
     start: method<() => Promise<void>>({wrappers: commonWrapper}),
     stop: method<() => Promise<void>>({wrappers: commonWrapper}),
     disconnect: method<(request: ByIdRequest) => Promise<void>>({wrappers: commonWrapper}),
-    closeChannel: method<(request: ChannelCloseByPageRequest) => Promise<void>>({
+    closeChannel: method<(request: ChannelCloseRequest) => Promise<void>>({
         wrappers: commonWrapper,
         loading: channelCloseLoading
     }),

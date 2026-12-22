@@ -32,7 +32,6 @@ export const runState = {
         label2: '未连接',
         value: 1,
         enabled: true,
-        type: "default",
         color: {color: '#fff', textColor: "#333639", borderColor: '#e0e0e6'}
     },
     starting: {
@@ -40,7 +39,6 @@ export const runState = {
         label2: '连接中',
         value: 2,
         enabled: true,
-        type: "warning",
         color: {color: '#f0a0201f', textColor: "#f0a020", borderColor: '#f9d69f'}
     },
     running: {
@@ -55,8 +53,14 @@ export const runState = {
         label2: '断开中',
         value: 4,
         enabled: true,
-        type: "error",
         color: {color: '#d0305014', textColor: "#d03050", borderColor: '#f1c3cc'}
+    },
+    retrying: {
+        label: '重试中',
+        label2: '重连中',
+        value: 5,
+        enabled: true,
+        color: {color: '#f0a0201f', textColor: "#f0a020", borderColor: 'rgb(240 160 32 / 35%)'}
     },
 } as const
 export const runStateOptions = Object.values(runState);
@@ -96,7 +100,7 @@ export const unauthorized = {
         label: '新连接',
         value: 1,
         enabled: true,
-        description:'接收到的新连接,未认证',
+        description: '接收到的新连接,未认证',
         color: {color: '#18a0581a', textColor: "#18a058", borderColor: '#a8dbc1'}
     },
     expire: {
@@ -109,6 +113,12 @@ export const unauthorized = {
 } as const
 export const unauthorizedOptions = Object.values(unauthorized);
 export type UnauthorizedType = typeof unauthorizedOptions[number]["value"];
+export const dnsResolution = {
+    system: {label: '系统', value: 1, enabled: true, description: "向系统查询dns记录"},
+    custom: {label: '自定义', value: 2, enabled: true, description: "向指定服务器查询dns记录"},
+} as const
+export const dnsResolutionOptions = Object.values(dnsResolution);
+export type DnsResolutionType = typeof dnsResolutionOptions[number]["value"];
 export const ALL_CHANNEL = 1;
 export const ALL_CLIENT_CHANNEL = 2;
 export const CHECKED_CHANNEL = 3;

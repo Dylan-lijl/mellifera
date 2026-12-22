@@ -2,7 +2,7 @@
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "./dist-electron",
-    "rootDir": "./src",
+    "rootDir": ".",
     "emitDeclarationOnly": true,
     "allowImportingTsExtensions": false,
     "lib": [
@@ -29,5 +29,6 @@
   "include": [
     "src",
     "electron.vite.config.ts",
+    "copy_render_dist.ts"
   ]
 }

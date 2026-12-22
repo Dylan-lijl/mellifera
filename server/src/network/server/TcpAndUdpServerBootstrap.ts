@@ -24,8 +24,8 @@ import {getLocalAddress, logger} from "@/utils";
 import {packageProtocol} from "@mellifera/common/constant";
 import {controller} from "@/modules/service/controllers";
 import eventManager, {NetworkEvent} from "@/utils/EventManager";
-import {IdGenerator} from "@mellifera/common/util";
 import manager from "@/network/GlobalNetworkManager";
+import {CryptoRandomIdGenerator} from "@mellifera/common/util";
 
 
 // ============================================================
@@ -139,7 +139,7 @@ function writeUdp(
     })
 }
 
-const contextIdGenerator = new IdGenerator()
+const contextIdGenerator = new CryptoRandomIdGenerator()
 
 export class TcpAndUdpServerBootstrap {
 
@@ -169,15 +169,11 @@ export class TcpAndUdpServerBootstrap {
         this.starting = true
         this.host = host
         this.port = port
-
-        const udpType = host.includes(':')
-            ? 'udp6'
-            : 'udp4'
-
         const tcpServer = net.createServer()
-
-        const udpSocket = dgram.createSocket(udpType)
-
+        const udpSocket = dgram.createSocket({
+            type: 'udp6',
+            ipv6Only: false
+        })
         this.tcpServer = tcpServer
         this.udpSocket = udpSocket
 
@@ -250,6 +246,7 @@ export class TcpAndUdpServerBootstrap {
     private handleTcpConnection(socket: Socket): void {
         this.clients.add(socket)
         const context: NetworkServerContext = {
+            intentionalClose: false,
             contextId: contextIdGenerator.next(),
             getEndpoint() {
                 return {
@@ -282,6 +279,7 @@ export class TcpAndUdpServerBootstrap {
         }
         registerControllers(controller.server.commandControllers(), context);
         void eventManager.emit(NetworkEvent.server.lifecycle.connection, context)
+        manager.addToUnauthenticated(context);
         const decoder = new TcpFrameDecoder()
         // 保证同一个 TCP 连接内的 RPC 顺序。
         let queue = Promise.resolve()
@@ -340,16 +338,17 @@ export class TcpAndUdpServerBootstrap {
         // ----------------------------------------------------
         // Socket Close
         // ----------------------------------------------------
-        socket.once('close', () => {
+        const close = (error?: Error) => {
             context.available = false
             void eventManager.emit(NetworkEvent.server.lifecycle.disconnect, context)
             decoder.reset()
             this.clients.delete(socket)
-        })
-        socket.once('error', error => {
-            context.available = false
-            logger.error(error)
-        })
+            if(error){
+                logger.warn(error);
+            }
+        }
+        socket.once('close', close)
+        socket.once('error', close)
     }
 
 
@@ -372,6 +371,7 @@ export class TcpAndUdpServerBootstrap {
             let context = manager.addressMap.get(key) as NetworkServerContext;
             if (!context) {
                 context = manager.addressMap.set(key, {
+                    intentionalClose: false,
                     contextId: contextIdGenerator.next(),
                     getEndpoint: () => ({
                         type: packageProtocol.datagram.value,
@@ -496,7 +496,7 @@ export class TcpAndUdpServerBootstrap {
             server.once('error', onError)
             server.once('listening', onListening)
 
-            server.listen(port, host)
+            server.listen({port, host, ipv6Only: false})
         })
     }
 

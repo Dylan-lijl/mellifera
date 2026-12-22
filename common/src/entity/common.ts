@@ -95,30 +95,14 @@ export interface ChannelCreateRequest extends z.infer<typeof ChannelCreateDefini
 }
 
 export const ChannelCloseDefinition = z.object({
-    connectionId: z.number().int(),
-    channelId: z.number().int()
+    id:z.number().int().describe("连接id或客户端id"),
+    detailId: z.number().int().describe("管道id或上下文id")
 })
 
 export interface ChannelCloseRequest extends z.infer<typeof ChannelCloseDefinition> {
 }
 
 export type ServerConfig = z.infer<typeof ServerConfig>;
-
-export const ChannelCloseByPageDefinition = z.discriminatedUnion('type', [
-    z.object({
-        type: z.literal(ALL_CHANNEL),
-    }),
-    z.object({
-        type: z.literal(ALL_CLIENT_CHANNEL),
-        clientId: z.number(),
-    }),
-    z.object({
-        type: z.literal(CHECKED_CHANNEL),
-        clientId: z.number(),
-        channelId: z.number(),
-    }),
-]);
-export type ChannelCloseByPageRequest = z.infer<typeof ChannelCloseByPageDefinition>;
 export const OpenChannelDefinition = ByIdDefinition.extend({
     type: z.union(
         packageProtocolOptions.map(item => z.literal(item.value)) as [
@@ -132,10 +116,6 @@ export const OpenChannelDefinition = ByIdDefinition.extend({
 export interface OpenChannelRequest extends z.infer<typeof OpenChannelDefinition> {
 }
 
-export function channelCloseLoading(request: ChannelCloseByPageRequest): string {
-    return `${request.type}-${request.type === ALL_CHANNEL ? 0 : request.clientId}-${request.type === CHECKED_CHANNEL ? request.channelId : 0}`
-}
-
-export function clientChannelCloseLoading(request: { connectionId: number, channelId: number }) {
-    return `${request.connectionId}-${request.channelId}`;
+export function channelCloseLoading(request: ChannelCloseRequest): string {
+    return `${request.id}/${request.detailId}`
 }

@@ -184,36 +184,49 @@ export class ConnectionService {
             await task;
             return
         }
-        let bootstrap: TcpAndUdpBootstrap = null as unknown as TcpAndUdpBootstrap;
-        await eventManager.emit(NetworkEvent.client.connect.running, {id});
-        try {
-            bootstrap = new TcpAndUdpBootstrap({
-                //需要域名解析
-                host: connection.host,
-                port: connection.port,
-            });
-            mapGetOrCreate(other.connected, id, () => ({bootstrap: bootstrap, token: connection.token, id}))
-            await bootstrap.connectCmd()
-            if (!bootstrap.cmdStream?.context) {
-                throw new ResultApiException(SYSTEM_ERROR)
+        let bootstrap = new TcpAndUdpBootstrap({
+            host: connection.host,
+            port: connection.port,
+            retry: connection.retry,
+            retryInterval: connection.retryInterval,
+        });
+        const c = async (retry = true) => {
+            await eventManager.emit(retry ? NetworkEvent.client.connect.retry : NetworkEvent.client.connect.running, {id});
+            try {
+                mapGetOrCreate(other.connected, id, () => ({bootstrap: bootstrap, token: connection.token, id}))
+                await bootstrap.connectCmd()
+                if (!bootstrap?.cmdStream?.context) {
+                    throw new ResultApiException(SYSTEM_ERROR)
+                }
+                if (!bootstrap?.cmdStream?.context) {
+                    throw new ResultApiException(SYSTEM_ERROR)
+                }
+                bootstrap.retryCallback = c;
+                const serverRpc = controller.server.command(bootstrap.cmdStream.context);
+                //发送验证信息
+                try {
+                    await serverRpc?.user?.auth({token: connection.token, type: 1, channelId: -1});
+                    bootstrap.retryCallback = c;
+                } catch (e) {
+                    bootstrap.retryCallback = undefined;
+                    throw e;
+                }
+                //绑定
+                bootstrap.cmdStream.context.variable = {
+                    token: connection.token,
+                    id,
+                    lastRequestTime: Date.now(),
+                    role: connectionType.data.value
+                }
+                bootstrap.cmdStream.context.available = true;
+                await eventManager.emit(NetworkEvent.client.connect.success, bootstrap.cmdStream.context);
+            } catch (error: any) {
+                await bootstrap?.close()
+                await eventManager.emit(NetworkEvent.client.connect.error, error);
+                throw error
             }
-            const serverRpc = controller.server.command(bootstrap.cmdStream.context);
-            //发送验证信息
-            await serverRpc?.user?.auth({token: connection.token, type: 1, channelId: -1});
-            //绑定
-            bootstrap.cmdStream.context.variable = {
-                token: connection.token,
-                id,
-                lastRequestTime: Date.now(),
-                role: connectionType.data.value
-            }
-            bootstrap.cmdStream.context.available = true;
-            await eventManager.emit(NetworkEvent.client.connect.success, bootstrap.cmdStream.context);
-        } catch (error: any) {
-            await bootstrap?.close()
-            await eventManager.emit(NetworkEvent.client.connect.error, error);
-            throw error
         }
+        await c(false);
     }
 
     disconnect = async (request: ByIdRequest) => {
@@ -252,13 +265,13 @@ export class ConnectionService {
          * @param request channelId
          */
         async close(request: ChannelCloseRequest) {
-            const {connectionId, channelId} = ChannelCloseDefinition.parse(request)
-            const context = other.connected.get(connectionId);
+            const {id, detailId} = ChannelCloseDefinition.parse(request)
+            const context = other.connected.get(id);
             if (!context?.bootstrap?.cmdStream?.context) {
                 return
             }
             //发送断联
-            await other.disconnectData(connectionId, channelId);
+            await other.disconnectData(id, detailId);
         }
     }
 

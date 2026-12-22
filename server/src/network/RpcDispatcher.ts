@@ -415,7 +415,6 @@ export class RpcDispatcher {
             }
 
         } catch (error) {
-            console.error(error)
             logger.error(error);
             if (metadata.ack) {
                 await this.sendResponse(frame, {

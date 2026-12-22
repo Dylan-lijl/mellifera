@@ -22,6 +22,7 @@ import type {NetworkServerContext} from '@/types/network';
 import {logger} from "@/utils";
 import {controller} from "@/modules/service/controllers";
 import eventManager, {NetworkEvent} from "@/utils/EventManager";
+import {CryptoRandomIdGenerator} from "@mellifera/common/util";
 
 
 export interface PendingDataConnect {
@@ -79,18 +80,8 @@ const MAX_CHANNELS_PER_CLIENT = 4;
 // 单条数据连接达到该 Session 数量后，优先创建新连接。
 const MAX_SESSIONS_PER_CHANNEL = 100;
 
-const sessionIdGenerator = {
-    id: 1,
-    next() {
-        return this.id++;
-    }
-}
-const channelIdGenerator = {
-    id: 1,
-    next() {
-        return this.id++;
-    }
-}
+const sessionIdGenerator = new CryptoRandomIdGenerator();
+const channelIdGenerator =  new CryptoRandomIdGenerator();
 type RuntimeSession = {
     clientId: number;
     mappingId: number;
