@@ -6,13 +6,12 @@
   "main": "dist-electron/main.js",
   "productName": "蜂联",
   "scripts": {
-    "pack:builder": "cross-env ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_BUILDER_BINARIES_MIRROR=https://github.com/electron-userland/electron-builder-binaries/releases/download/ electron-builder",
     "start": "electron-vite dev",
     "build": "electron-vite build && cross-env ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_BUILDER_BINARIES_MIRROR=https://github.com/electron-userland/electron-builder-binaries/releases/download/ electron-builder",
-    "pack": "npm run build && npm run pack:builder",
-    "pack:win": "npm run build && npm run pack:builder -- --win",
-    "pack:mac": "npm run build && npm run pack:builder -- --mac",
-    "pack:linux": "npm run build && npm run pack:builder -- --linux",
+    "pack": "electron-builder",
+    "pack:win": "electron-builder --win",
+    "pack:mac": "electron-builder --mac",
+    "pack:linux": "electron-builder --linux",
     "download": "npx electron --version"
   },
   "dependencies": {
