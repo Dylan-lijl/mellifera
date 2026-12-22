@@ -43,9 +43,10 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org/
           cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install dependencies
-        run: npm ci --registry=https://registry.npmjs.org/
+        run: npm ci --include=optional
 
       - name: Build
         run: npm run build:all
