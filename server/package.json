@@ -7,7 +7,7 @@
   "productName": "蜂联",
   "scripts": {
     "start": "electron-vite dev",
-    "build": "electron-vite build && cross-env ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_BUILDER_BINARIES_MIRROR=https://github.com/electron-userland/electron-builder-binaries/releases/download/ electron-builder",
+    "build": "electron-vite build",
     "pack": "electron-builder",
     "pack:win": "electron-builder --win",
     "pack:mac": "electron-builder --mac",
