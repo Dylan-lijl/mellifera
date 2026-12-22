@@ -5,6 +5,8 @@
   "type": "module",
   "main": "dist-electron/main.js",
   "productName": "蜂联",
+  "description": "Multi-Protocol Multiplexed Reverse Proxy System",
+  "homepage": "https://github.com/Dylan-lijl/mellifera",
   "author": {
     "name": "Dylan Li",
     "email": "1754303259qq@gmail.com"
