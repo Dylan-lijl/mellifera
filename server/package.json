@@ -6,8 +6,13 @@
   "main": "dist-electron/main.js",
   "productName": "蜂联",
   "scripts": {
+    "pack:builder": "cross-env ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_BUILDER_BINARIES_MIRROR=https://github.com/electron-userland/electron-builder-binaries/releases/download/ electron-builder",
     "start": "electron-vite dev",
     "build": "electron-vite build && cross-env ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_BUILDER_BINARIES_MIRROR=https://github.com/electron-userland/electron-builder-binaries/releases/download/ electron-builder",
+    "pack": "npm run build && npm run pack:builder",
+    "pack:win": "npm run build && npm run pack:builder -- --win",
+    "pack:mac": "npm run build && npm run pack:builder -- --mac",
+    "pack:linux": "npm run build && npm run pack:builder -- --linux",
     "download": "npx electron --version"
   },
   "dependencies": {
@@ -71,31 +76,38 @@
     ],
     "mac": {
       "icon": "logo/favicon.icns",
-      "artifactName": "${productName}_${version}.${ext}",
+      "artifactName": "${productName}_${version}_${os}_${arch}.${ext}",
       "target": [
-        "dmg"
+        {
+          "target": "dmg",
+          "arch": ["x64", "arm64"]
+        }
       ]
     },
     "linux": {
-      "target": [
-        "AppImage",
-        "deb"
-      ],
       "icon": "logo/favicon.png",
       "category": "Utility",
-      "artifactName": "${productName}_${version}.${ext}"
+      "artifactName": "${productName}_${version}_${os}_${arch}.${ext}",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": ["x64", "arm64"]
+        },
+        {
+          "target": "deb",
+          "arch": ["x64", "arm64"]
+        }
+      ]
     },
     "win": {
       "icon": "logo/favicon.png",
+      "artifactName": "${productName}_${version}_${os}_${arch}.${ext}",
       "target": [
         {
           "target": "nsis",
-          "arch": [
-            "x64"
-          ]
+          "arch": ["x64", "arm64"]
         }
-      ],
-      "artifactName": "${productName}_${version}.${ext}"
+      ]
     },
     "nsis": {
       "installerIcon": "logo/favicon.ico",

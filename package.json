@@ -8,7 +8,11 @@
     "build:common": "npm run build -w @mellifera/common",
     "build:render": "npm run build -w render",
     "build:desktop": "npm run build -w server",
-    "build:all": "npm run build:common && npm run build:render && npm run build:desktop"
+    "build:all": "npm run build:common && npm run build:render && npm run build:desktop",
+    "pack": "npm run build:all && npm run pack -w server",
+    "pack:win": "npm run build:all && npm run pack:win -w server",
+    "pack:mac": "npm run build:all && npm run pack:mac -w server",
+    "pack:linux": "npm run build:all && npm run pack:linux -w server"
   },
   "workspaces": [
     "server",
