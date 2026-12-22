@@ -1,7 +1,7 @@
 {
   "name": "server",
   "private": true,
-  "version": "1.1.1-alpha.1",
+  "version": "1.1.1-alpha.2",
   "type": "module",
   "main": "dist-electron/main.js",
   "productName": "蜂联",
@@ -94,22 +94,9 @@
       "icon": "logo/favicon.png",
       "category": "Utility",
       "artifactName": "${productName}_${version}_${os}_${arch}.${ext}",
-      "homepage": "https://github.com/Dylan-lijl/mellifera",
       "target": [
-        {
-          "target": "AppImage",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        },
-        {
-          "target": "deb",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
+        "AppImage",
+        "deb"
       ]
     },
     "win": {
